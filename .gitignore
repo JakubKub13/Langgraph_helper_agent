@@ -1,7 +1,14 @@
 # Claude Code local files (not shared via git)
 .claude/settings.local.json
 .claude/CLAUDE.local.md
-.claude 
+.claude
+
+# Docker
+.docker/
+qdrant_data/
+
+# uv
+.uv/
 
 # Environment
 .env
