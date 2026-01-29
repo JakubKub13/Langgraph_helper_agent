@@ -1,0 +1,48 @@
+# Claude Code local files (not shared via git)
+.claude/settings.local.json
+.claude/CLAUDE.local.md
+.claude 
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Dependencies
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Build outputs
+.next/
+dist/
+build/
+*.egg-info/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Data (raw docs can be large)
+data/raw/
+
+# Logs
+*.log
+logs/
+
+# Coverage
+coverage/
+htmlcov/
+.coverage
+
+droid_project_architecture.md
+README_CLAUDE_USAGE.md
+task_progress.md
