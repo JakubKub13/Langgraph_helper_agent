@@ -185,9 +185,7 @@ class TestChatRequestMessagesValidation:
         from apps.api.models.chat import ChatMessage, ChatRequest
 
         # Create 101 messages (exceeds max of 100)
-        messages = [
-            ChatMessage(role="user", content=f"Message {i}") for i in range(101)
-        ]
+        messages = [ChatMessage(role="user", content=f"Message {i}") for i in range(101)]
 
         with pytest.raises(ValidationError) as exc_info:
             ChatRequest(mode="offline", messages=messages)
@@ -200,9 +198,7 @@ class TestChatRequestMessagesValidation:
         from apps.api.models.chat import ChatMessage, ChatRequest
 
         # Create exactly 100 messages (at the limit)
-        messages = [
-            ChatMessage(role="user", content=f"Message {i}") for i in range(100)
-        ]
+        messages = [ChatMessage(role="user", content=f"Message {i}") for i in range(100)]
 
         request = ChatRequest(mode="offline", messages=messages)
 

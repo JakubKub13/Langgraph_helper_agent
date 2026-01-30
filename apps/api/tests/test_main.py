@@ -32,26 +32,20 @@ class TestHealthEndpoint:
     """Test health check endpoint."""
 
     @pytest.mark.asyncio
-    async def test_health_endpoint_returns_200(
-        self, test_client: AsyncClient
-    ) -> None:
+    async def test_health_endpoint_returns_200(self, test_client: AsyncClient) -> None:
         """GET /health should return 200 OK."""
         response = await test_client.get("/health")
         assert response.status_code == 200
 
     @pytest.mark.asyncio
-    async def test_health_endpoint_returns_healthy_status(
-        self, test_client: AsyncClient
-    ) -> None:
+    async def test_health_endpoint_returns_healthy_status(self, test_client: AsyncClient) -> None:
         """GET /health should return healthy status."""
         response = await test_client.get("/health")
         data = response.json()
         assert data["status"] == "healthy"
 
     @pytest.mark.asyncio
-    async def test_health_endpoint_returns_json(
-        self, test_client: AsyncClient
-    ) -> None:
+    async def test_health_endpoint_returns_json(self, test_client: AsyncClient) -> None:
         """GET /health should return JSON content type."""
         response = await test_client.get("/health")
         assert response.headers["content-type"] == "application/json"
@@ -61,9 +55,7 @@ class TestCORSMiddleware:
     """Test CORS middleware configuration."""
 
     @pytest.mark.asyncio
-    async def test_cors_allows_configured_origin(
-        self, test_client: AsyncClient
-    ) -> None:
+    async def test_cors_allows_configured_origin(self, test_client: AsyncClient) -> None:
         """CORS should allow requests from configured origins."""
         response = await test_client.options(
             "/health",
@@ -75,9 +67,7 @@ class TestCORSMiddleware:
         assert response.headers.get("access-control-allow-origin") == "http://localhost:3000"
 
     @pytest.mark.asyncio
-    async def test_cors_includes_allow_credentials(
-        self, test_client: AsyncClient
-    ) -> None:
+    async def test_cors_includes_allow_credentials(self, test_client: AsyncClient) -> None:
         """CORS should include allow-credentials header."""
         response = await test_client.options(
             "/health",
@@ -89,9 +79,7 @@ class TestCORSMiddleware:
         assert response.headers.get("access-control-allow-credentials") == "true"
 
     @pytest.mark.asyncio
-    async def test_cors_allows_all_methods(
-        self, test_client: AsyncClient
-    ) -> None:
+    async def test_cors_allows_all_methods(self, test_client: AsyncClient) -> None:
         """CORS should allow all HTTP methods."""
         response = await test_client.options(
             "/health",

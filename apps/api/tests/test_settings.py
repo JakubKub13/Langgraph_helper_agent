@@ -15,9 +15,7 @@ class TestSettingsClass:
 
         assert Settings is not None
 
-    def test_settings_has_required_fields(
-        self, env_with_required_vars: None
-    ) -> None:
+    def test_settings_has_required_fields(self, env_with_required_vars: None) -> None:
         """Settings should have all required fields defined."""
         from apps.api.langgraph_helper.settings import Settings
 
@@ -46,13 +44,10 @@ class TestRequiredVariables:
         os.environ["ADMIN_TOKEN"] = "test-token"
 
         with pytest.raises(ValidationError) as exc_info:
-            Settings()
+            Settings(_env_file=None)
 
         errors = exc_info.value.errors()
-        assert any(
-            e["loc"] == ("gemini_api_key",) and e["type"] == "missing"
-            for e in errors
-        )
+        assert any(e["loc"] == ("gemini_api_key",) and e["type"] == "missing" for e in errors)
 
     def test_admin_token_required(self) -> None:
         """Settings should fail without ADMIN_TOKEN."""
@@ -61,13 +56,10 @@ class TestRequiredVariables:
         os.environ["GEMINI_API_KEY"] = "test-key"
 
         with pytest.raises(ValidationError) as exc_info:
-            Settings()
+            Settings(_env_file=None)
 
         errors = exc_info.value.errors()
-        assert any(
-            e["loc"] == ("admin_token",) and e["type"] == "missing"
-            for e in errors
-        )
+        assert any(e["loc"] == ("admin_token",) and e["type"] == "missing" for e in errors)
 
     def test_loads_required_from_env(self, env_with_required_vars: None) -> None:
         """Settings should load required values from environment."""
@@ -82,54 +74,42 @@ class TestRequiredVariables:
 class TestDefaultValues:
     """Test default values for optional settings."""
 
-    def test_agent_mode_defaults_to_offline(
-        self, env_with_required_vars: None
-    ) -> None:
+    def test_agent_mode_defaults_to_offline(self, env_with_required_vars: None) -> None:
         """Agent mode should default to 'offline'."""
         from apps.api.langgraph_helper.settings import Settings
 
         settings = Settings()
         assert settings.agent_mode == "offline"
 
-    def test_embedding_provider_defaults_to_gemini(
-        self, env_with_required_vars: None
-    ) -> None:
+    def test_embedding_provider_defaults_to_gemini(self, env_with_required_vars: None) -> None:
         """Embedding provider should default to 'gemini'."""
         from apps.api.langgraph_helper.settings import Settings
 
         settings = Settings()
         assert settings.embedding_provider == "gemini"
 
-    def test_qdrant_url_defaults_correctly(
-        self, env_with_required_vars: None
-    ) -> None:
+    def test_qdrant_url_defaults_correctly(self, env_with_required_vars: None) -> None:
         """Qdrant URL should default to docker service URL."""
         from apps.api.langgraph_helper.settings import Settings
 
         settings = Settings()
         assert settings.qdrant_url == "http://qdrant:6333"
 
-    def test_qdrant_collection_defaults_correctly(
-        self, env_with_required_vars: None
-    ) -> None:
+    def test_qdrant_collection_defaults_correctly(self, env_with_required_vars: None) -> None:
         """Qdrant collection should default to 'langgraph_docs'."""
         from apps.api.langgraph_helper.settings import Settings
 
         settings = Settings()
         assert settings.qdrant_collection == "langgraph_docs"
 
-    def test_cors_origins_defaults_to_localhost(
-        self, env_with_required_vars: None
-    ) -> None:
+    def test_cors_origins_defaults_to_localhost(self, env_with_required_vars: None) -> None:
         """CORS origins should default to localhost:3000."""
         from apps.api.langgraph_helper.settings import Settings
 
         settings = Settings()
         assert settings.cors_origins == "http://localhost:3000"
 
-    def test_tavily_api_key_defaults_to_none(
-        self, env_with_required_vars: None
-    ) -> None:
+    def test_tavily_api_key_defaults_to_none(self, env_with_required_vars: None) -> None:
         """Tavily API key should default to None (optional)."""
         from apps.api.langgraph_helper.settings import Settings
 
@@ -140,9 +120,7 @@ class TestDefaultValues:
 class TestEnvironmentOverrides:
     """Test that environment variables override defaults."""
 
-    def test_agent_mode_can_be_online(
-        self, env_with_required_vars: None
-    ) -> None:
+    def test_agent_mode_can_be_online(self, env_with_required_vars: None) -> None:
         """Agent mode can be set to 'online'."""
         from apps.api.langgraph_helper.settings import Settings
 
@@ -150,9 +128,7 @@ class TestEnvironmentOverrides:
         settings = Settings()
         assert settings.agent_mode == "online"
 
-    def test_embedding_provider_can_be_local(
-        self, env_with_required_vars: None
-    ) -> None:
+    def test_embedding_provider_can_be_local(self, env_with_required_vars: None) -> None:
         """Embedding provider can be set to 'local'."""
         from apps.api.langgraph_helper.settings import Settings
 
@@ -160,9 +136,7 @@ class TestEnvironmentOverrides:
         settings = Settings()
         assert settings.embedding_provider == "local"
 
-    def test_qdrant_url_can_be_overridden(
-        self, env_with_required_vars: None
-    ) -> None:
+    def test_qdrant_url_can_be_overridden(self, env_with_required_vars: None) -> None:
         """Qdrant URL can be overridden."""
         from apps.api.langgraph_helper.settings import Settings
 
@@ -170,9 +144,7 @@ class TestEnvironmentOverrides:
         settings = Settings()
         assert settings.qdrant_url == "http://localhost:6333"
 
-    def test_qdrant_collection_can_be_overridden(
-        self, env_with_required_vars: None
-    ) -> None:
+    def test_qdrant_collection_can_be_overridden(self, env_with_required_vars: None) -> None:
         """Qdrant collection name can be overridden."""
         from apps.api.langgraph_helper.settings import Settings
 
@@ -180,9 +152,7 @@ class TestEnvironmentOverrides:
         settings = Settings()
         assert settings.qdrant_collection == "custom_collection"
 
-    def test_cors_origins_can_be_overridden(
-        self, env_with_required_vars: None
-    ) -> None:
+    def test_cors_origins_can_be_overridden(self, env_with_required_vars: None) -> None:
         """CORS origins can be overridden."""
         from apps.api.langgraph_helper.settings import Settings
 
@@ -190,9 +160,7 @@ class TestEnvironmentOverrides:
         settings = Settings()
         assert settings.cors_origins == "http://example.com,http://test.com"
 
-    def test_tavily_api_key_can_be_set(
-        self, env_with_required_vars: None
-    ) -> None:
+    def test_tavily_api_key_can_be_set(self, env_with_required_vars: None) -> None:
         """Tavily API key can be set."""
         from apps.api.langgraph_helper.settings import Settings
 
@@ -204,9 +172,7 @@ class TestEnvironmentOverrides:
 class TestModeValidation:
     """Test mode field validation."""
 
-    def test_agent_mode_rejects_invalid_value(
-        self, env_with_required_vars: None
-    ) -> None:
+    def test_agent_mode_rejects_invalid_value(self, env_with_required_vars: None) -> None:
         """Agent mode should reject invalid values."""
         from apps.api.langgraph_helper.settings import Settings
 
@@ -215,9 +181,7 @@ class TestModeValidation:
         with pytest.raises(ValidationError):
             Settings()
 
-    def test_embedding_provider_rejects_invalid_value(
-        self, env_with_required_vars: None
-    ) -> None:
+    def test_embedding_provider_rejects_invalid_value(self, env_with_required_vars: None) -> None:
         """Embedding provider should reject invalid values."""
         from apps.api.langgraph_helper.settings import Settings
 
@@ -230,9 +194,7 @@ class TestModeValidation:
 class TestCorsOriginsParsing:
     """Test CORS origins parsing helper."""
 
-    def test_cors_origins_list_single(
-        self, env_with_required_vars: None
-    ) -> None:
+    def test_cors_origins_list_single(self, env_with_required_vars: None) -> None:
         """Should parse single origin correctly."""
         from apps.api.langgraph_helper.settings import Settings
 
@@ -240,9 +202,7 @@ class TestCorsOriginsParsing:
         settings = Settings()
         assert settings.cors_origins_list == ["http://localhost:3000"]
 
-    def test_cors_origins_list_multiple(
-        self, env_with_required_vars: None
-    ) -> None:
+    def test_cors_origins_list_multiple(self, env_with_required_vars: None) -> None:
         """Should parse multiple comma-separated origins."""
         from apps.api.langgraph_helper.settings import Settings
 
@@ -253,9 +213,7 @@ class TestCorsOriginsParsing:
             "http://example.com",
         ]
 
-    def test_cors_origins_list_strips_whitespace(
-        self, env_with_required_vars: None
-    ) -> None:
+    def test_cors_origins_list_strips_whitespace(self, env_with_required_vars: None) -> None:
         """Should strip whitespace from origins."""
         from apps.api.langgraph_helper.settings import Settings
 
@@ -270,9 +228,7 @@ class TestCorsOriginsParsing:
 class TestIsOnlineProperty:
     """Test the is_online computed property."""
 
-    def test_is_online_false_when_offline(
-        self, env_with_required_vars: None
-    ) -> None:
+    def test_is_online_false_when_offline(self, env_with_required_vars: None) -> None:
         """is_online should be False when mode is offline."""
         from apps.api.langgraph_helper.settings import Settings
 
@@ -280,9 +236,7 @@ class TestIsOnlineProperty:
         settings = Settings()
         assert settings.is_online is False
 
-    def test_is_online_true_when_online(
-        self, env_with_required_vars: None
-    ) -> None:
+    def test_is_online_true_when_online(self, env_with_required_vars: None) -> None:
         """is_online should be True when mode is online."""
         from apps.api.langgraph_helper.settings import Settings
 
@@ -294,18 +248,14 @@ class TestIsOnlineProperty:
 class TestSettingsSingleton:
     """Test the get_settings function for caching."""
 
-    def test_get_settings_returns_settings_instance(
-        self, env_with_required_vars: None
-    ) -> None:
+    def test_get_settings_returns_settings_instance(self, env_with_required_vars: None) -> None:
         """get_settings should return a Settings instance."""
         from apps.api.langgraph_helper.settings import Settings, get_settings
 
         settings = get_settings()
         assert isinstance(settings, Settings)
 
-    def test_get_settings_is_cached(
-        self, env_with_required_vars: None
-    ) -> None:
+    def test_get_settings_is_cached(self, env_with_required_vars: None) -> None:
         """get_settings should return the same instance on repeated calls."""
         from apps.api.langgraph_helper.settings import get_settings
 

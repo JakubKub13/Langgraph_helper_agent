@@ -27,15 +27,18 @@ def clean_env() -> Generator[None, None, None]:
     for var in env_vars_to_clear:
         os.environ.pop(var, None)
 
-    # Clear settings cache before test
+    # Clear caches before test
+    from apps.api.langgraph_helper.llm import get_llm
     from apps.api.langgraph_helper.settings import get_settings
 
     get_settings.cache_clear()
+    get_llm.cache_clear()
 
     yield
 
-    # Clear settings cache after test
+    # Clear caches after test
     get_settings.cache_clear()
+    get_llm.cache_clear()
 
     # Restore original env after test
     os.environ.clear()
