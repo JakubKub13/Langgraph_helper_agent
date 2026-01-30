@@ -88,6 +88,15 @@ class TestDefaultValues:
         settings = Settings()
         assert settings.embedding_provider == "gemini"
 
+    def test_embedding_model_defaults_to_text_embedding_004(
+        self, env_with_required_vars: None
+    ) -> None:
+        """Embedding model should default to 'text-embedding-004'."""
+        from apps.api.langgraph_helper.settings import Settings
+
+        settings = Settings()
+        assert settings.embedding_model == "text-embedding-004"
+
     def test_qdrant_url_defaults_correctly(self, env_with_required_vars: None) -> None:
         """Qdrant URL should default to docker service URL."""
         from apps.api.langgraph_helper.settings import Settings
@@ -167,6 +176,14 @@ class TestEnvironmentOverrides:
         os.environ["TAVILY_API_KEY"] = "test-tavily-key"
         settings = Settings()
         assert settings.tavily_api_key == "test-tavily-key"
+
+    def test_embedding_model_can_be_overridden(self, env_with_required_vars: None) -> None:
+        """Embedding model can be overridden."""
+        from apps.api.langgraph_helper.settings import Settings
+
+        os.environ["EMBEDDING_MODEL"] = "text-embedding-005"
+        settings = Settings()
+        assert settings.embedding_model == "text-embedding-005"
 
 
 class TestModeValidation:

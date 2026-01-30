@@ -23,22 +23,26 @@ def clean_env() -> Generator[None, None, None]:
         "QDRANT_COLLECTION",
         "CORS_ORIGINS",
         "TAVILY_API_KEY",
+        "EMBEDDING_MODEL",
     ]
     for var in env_vars_to_clear:
         os.environ.pop(var, None)
 
     # Clear caches before test
+    from apps.api.langgraph_helper.embeddings import get_embeddings
     from apps.api.langgraph_helper.llm import get_llm
     from apps.api.langgraph_helper.settings import get_settings
 
     get_settings.cache_clear()
     get_llm.cache_clear()
+    get_embeddings.cache_clear()
 
     yield
 
     # Clear caches after test
     get_settings.cache_clear()
     get_llm.cache_clear()
+    get_embeddings.cache_clear()
 
     # Restore original env after test
     os.environ.clear()

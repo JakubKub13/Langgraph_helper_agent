@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     # Optional fields with defaults
     agent_mode: Literal["offline", "online"] = "offline"
     embedding_provider: Literal["gemini", "local"] = "gemini"
+    embedding_model: str = "text-embedding-004"
     qdrant_url: str = "http://qdrant:6333"
     qdrant_collection: str = "langgraph_docs"
     cors_origins: str = "http://localhost:3000"

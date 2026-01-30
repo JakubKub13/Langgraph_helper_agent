@@ -74,7 +74,10 @@ pythonVersion = "3.11"
 typeCheckingMode = "standard"
 include = ["apps/api"]
 exclude = ["**/__pycache__", ".venv", "**/tests/**"]
+venvPath = "."
+venv = ".venv"
 reportCallIssue = "warning"  # pydantic-settings loads from env
+reportMissingImports = "warning"  # Third-party imports resolved at runtime
 
 [tool.pytest.ini_options]
 testpaths = ["apps/api/tests"]
