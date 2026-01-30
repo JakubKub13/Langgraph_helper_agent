@@ -91,7 +91,7 @@ def get_embeddings() -> Embeddings:
         logger.info("Using Gemini embeddings with model: %s", settings.embedding_model)
         return _create_gemini_embeddings(
             model=settings.embedding_model,
-            api_key=settings.gemini_api_key,
+            api_key=settings.gemini_api_key.get_secret_value(),
         )
 
     if provider == "local":

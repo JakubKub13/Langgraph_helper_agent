@@ -33,7 +33,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         "Starting LangGraph Helper Agent API",
         extra={"mode": settings.agent_mode, "version": app.version},
     )
-    logger.info(f"Mode: {settings.agent_mode}")
+    logger.info("Mode: %s", settings.agent_mode)
 
     yield
 
@@ -61,8 +61,8 @@ def create_app() -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.cors_origins_list,
         allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["Content-Type", "X-Admin-Token"],
     )
 
     # Include routers

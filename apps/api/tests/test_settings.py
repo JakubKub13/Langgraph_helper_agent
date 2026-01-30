@@ -67,8 +67,8 @@ class TestRequiredVariables:
 
         settings = Settings()
 
-        assert settings.gemini_api_key == "test-gemini-key"
-        assert settings.admin_token == "test-admin-token"
+        assert settings.gemini_api_key.get_secret_value() == "test-gemini-key"
+        assert settings.admin_token.get_secret_value() == "test-admin-token"
 
 
 class TestDefaultValues:
@@ -175,7 +175,8 @@ class TestEnvironmentOverrides:
 
         os.environ["TAVILY_API_KEY"] = "test-tavily-key"
         settings = Settings()
-        assert settings.tavily_api_key == "test-tavily-key"
+        assert settings.tavily_api_key is not None
+        assert settings.tavily_api_key.get_secret_value() == "test-tavily-key"
 
     def test_embedding_model_can_be_overridden(self, env_with_required_vars: None) -> None:
         """Embedding model can be overridden."""

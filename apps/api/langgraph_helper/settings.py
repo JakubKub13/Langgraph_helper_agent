@@ -3,6 +3,7 @@
 from functools import lru_cache
 from typing import Literal
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -30,8 +31,8 @@ class Settings(BaseSettings):
     )
 
     # Required fields
-    gemini_api_key: str
-    admin_token: str
+    gemini_api_key: SecretStr
+    admin_token: SecretStr
 
     # Optional fields with defaults
     agent_mode: Literal["offline", "online"] = "offline"
@@ -40,7 +41,7 @@ class Settings(BaseSettings):
     qdrant_url: str = "http://qdrant:6333"
     qdrant_collection: str = "langgraph_docs"
     cors_origins: str = "http://localhost:3000"
-    tavily_api_key: str | None = None
+    tavily_api_key: SecretStr | None = None
 
     @property
     def cors_origins_list(self) -> list[str]:

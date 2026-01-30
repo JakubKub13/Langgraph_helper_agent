@@ -62,7 +62,7 @@ def get_llm() -> ChatGoogleGenerativeAI:
     settings = get_settings()
     return ChatGoogleGenerativeAI(
         model=DEFAULT_MODEL,
-        google_api_key=settings.gemini_api_key,
+        google_api_key=settings.gemini_api_key.get_secret_value(),
         temperature=DEFAULT_TEMPERATURE,
         max_output_tokens=DEFAULT_MAX_OUTPUT_TOKENS,
         max_retries=1,
@@ -250,16 +250,16 @@ async def generate_response(
             ),
             "citations": [],
         }
-    except (ServiceUnavailable, GoogleAPIError) as exc:
-        if isinstance(exc, InvalidArgument):
-            logger.exception("LLM received invalid request")
-            return {
-                "answer": (
-                    "I'm sorry, I encountered an error generating a response. "
-                    "Please try again in a moment."
-                ),
-                "citations": [],
-            }
+    except InvalidArgument:
+        logger.exception("LLM received invalid request")
+        return {
+            "answer": (
+                "I'm sorry, I encountered an error generating a response. "
+                "Please try again in a moment."
+            ),
+            "citations": [],
+        }
+    except (ServiceUnavailable, GoogleAPIError):
         logger.exception("LLM service temporarily unavailable after retries")
         return {
             "answer": ("The LLM service is temporarily unavailable. Please try again in a moment."),
