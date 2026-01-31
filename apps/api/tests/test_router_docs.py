@@ -11,6 +11,9 @@ from httpx import AsyncClient
 
 from apps.api.langgraph_helper.ingest.download import DownloadResult
 
+# Patch target for ingestion pipeline (called after successful downloads)
+_INGEST_PATCH = "apps.api.routers.docs.ingest_documents"
+
 # ── POST /docs/sync tests ───────────────────────────────────────────
 
 
@@ -51,19 +54,22 @@ class TestDocsSyncAdminAuth:
         mock_response = MagicMock(spec=httpx.Response)
         mock_response.content = b"doc content"
 
-        with patch(
-            "apps.api.routers.docs.download_all_docs",
-            new_callable=AsyncMock,
-            return_value=[
-                DownloadResult(
-                    url="https://example.com/doc.txt",
-                    source="langgraph",
-                    doc_type="llms.txt",
-                    file_path="/tmp/langgraph_llms.txt",
-                    sha256="abc123",
-                    fetched_at="2025-01-01T00:00:00+00:00",
-                ),
-            ],
+        with (
+            patch(
+                "apps.api.routers.docs.download_all_docs",
+                new_callable=AsyncMock,
+                return_value=[
+                    DownloadResult(
+                        url="https://example.com/doc.txt",
+                        source="langgraph",
+                        doc_type="llms.txt",
+                        file_path="/tmp/langgraph_llms.txt",
+                        sha256="abc123",
+                        fetched_at="2025-01-01T00:00:00+00:00",
+                    ),
+                ],
+            ),
+            patch(_INGEST_PATCH, return_value=0),
         ):
             response = await test_client.post(
                 "/docs/sync",
@@ -184,10 +190,13 @@ class TestDocsSyncStatusEndpoint:
             ),
         ]
 
-        with patch(
-            "apps.api.routers.docs.download_all_docs",
-            new_callable=AsyncMock,
-            return_value=mock_results,
+        with (
+            patch(
+                "apps.api.routers.docs.download_all_docs",
+                new_callable=AsyncMock,
+                return_value=mock_results,
+            ),
+            patch(_INGEST_PATCH, return_value=0),
         ):
             sync_response = await test_client.post(
                 "/docs/sync",
@@ -282,10 +291,13 @@ class TestDocsStatusEndpoint:
             ),
         ]
 
-        with patch(
-            "apps.api.routers.docs.download_all_docs",
-            new_callable=AsyncMock,
-            return_value=mock_results,
+        with (
+            patch(
+                "apps.api.routers.docs.download_all_docs",
+                new_callable=AsyncMock,
+                return_value=mock_results,
+            ),
+            patch(_INGEST_PATCH, return_value=0),
         ):
             await test_client.post(
                 "/docs/sync",
@@ -314,10 +326,13 @@ class TestDocsStatusEndpoint:
             ),
         ]
 
-        with patch(
-            "apps.api.routers.docs.download_all_docs",
-            new_callable=AsyncMock,
-            return_value=mock_results,
+        with (
+            patch(
+                "apps.api.routers.docs.download_all_docs",
+                new_callable=AsyncMock,
+                return_value=mock_results,
+            ),
+            patch(_INGEST_PATCH, return_value=0),
         ):
             await test_client.post(
                 "/docs/sync",
@@ -332,3 +347,128 @@ class TestDocsStatusEndpoint:
         assert source["doc_type"] == "llms.txt"
         assert source["sha256"] == "abc123"
         assert source["fetched_at"] is not None
+
+
+# ── Ingestion integration tests ──────────────────────────────────
+
+
+class TestDocsSyncIngestion:
+    """Test that sync endpoint calls ingestion after download."""
+
+    @pytest.mark.asyncio
+    async def test_calls_ingest_documents_after_download(
+        self, test_client: AsyncClient
+    ) -> None:
+        """POST /docs/sync should call ingest_documents with download results."""
+        mock_results = [
+            DownloadResult(
+                url="https://example.com/doc.txt",
+                source="langgraph",
+                doc_type="llms.txt",
+                file_path="/tmp/langgraph_llms.txt",
+                sha256="abc123",
+                fetched_at="2025-01-01T00:00:00+00:00",
+            ),
+        ]
+
+        with (
+            patch(
+                "apps.api.routers.docs.download_all_docs",
+                new_callable=AsyncMock,
+                return_value=mock_results,
+            ),
+            patch(_INGEST_PATCH, return_value=5) as mock_ingest,
+        ):
+            await test_client.post(
+                "/docs/sync",
+                headers={"X-Admin-Token": "test-admin-token"},
+            )
+
+        mock_ingest.assert_called_once()
+        call_kwargs = mock_ingest.call_args
+        assert call_kwargs[0][0] == mock_results  # first positional arg
+
+    @pytest.mark.asyncio
+    async def test_does_not_call_ingest_for_empty_results(
+        self, test_client: AsyncClient
+    ) -> None:
+        """POST /docs/sync with no successful downloads should skip ingestion."""
+        with (
+            patch(
+                "apps.api.routers.docs.download_all_docs",
+                new_callable=AsyncMock,
+                return_value=[],
+            ),
+            patch(_INGEST_PATCH, return_value=0) as mock_ingest,
+        ):
+            await test_client.post(
+                "/docs/sync",
+                headers={"X-Admin-Token": "test-admin-token"},
+            )
+
+        mock_ingest.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_does_not_call_ingest_for_all_failed(
+        self, test_client: AsyncClient
+    ) -> None:
+        """POST /docs/sync with all failed downloads should skip ingestion."""
+        mock_results = [
+            DownloadResult(
+                url="https://example.com/doc.txt",
+                source="langgraph",
+                doc_type="llms.txt",
+                success=False,
+                error="timeout",
+            ),
+        ]
+
+        with (
+            patch(
+                "apps.api.routers.docs.download_all_docs",
+                new_callable=AsyncMock,
+                return_value=mock_results,
+            ),
+            patch(_INGEST_PATCH, return_value=0) as mock_ingest,
+        ):
+            await test_client.post(
+                "/docs/sync",
+                headers={"X-Admin-Token": "test-admin-token"},
+            )
+
+        mock_ingest.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_ingestion_failure_sets_job_failed(
+        self, test_client: AsyncClient
+    ) -> None:
+        """If ingest_documents raises, sync job state should be 'failed'."""
+        mock_results = [
+            DownloadResult(
+                url="https://example.com/doc.txt",
+                source="langgraph",
+                doc_type="llms.txt",
+                file_path="/tmp/langgraph_llms.txt",
+                sha256="abc123",
+                fetched_at="2025-01-01T00:00:00+00:00",
+            ),
+        ]
+
+        with (
+            patch(
+                "apps.api.routers.docs.download_all_docs",
+                new_callable=AsyncMock,
+                return_value=mock_results,
+            ),
+            patch(_INGEST_PATCH, side_effect=RuntimeError("Qdrant down")),
+        ):
+            sync_response = await test_client.post(
+                "/docs/sync",
+                headers={"X-Admin-Token": "test-admin-token"},
+            )
+
+        job_id = sync_response.json()["job_id"]
+        status_response = await test_client.get(f"/docs/sync/{job_id}")
+        data = status_response.json()
+        assert data["state"] == "failed"
+        assert "Qdrant down" in data["error"]

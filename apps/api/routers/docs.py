@@ -5,11 +5,14 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Header, HTTPException
+from qdrant_client import QdrantClient
 
+from apps.api.langgraph_helper.embeddings import get_embeddings
 from apps.api.langgraph_helper.ingest.download import (
     DownloadResult,
     download_all_docs,
 )
+from apps.api.langgraph_helper.ingest.pipeline import ingest_documents
 from apps.api.langgraph_helper.settings import get_settings
 from apps.api.models.docs import (
     DocsSource,
@@ -134,6 +137,19 @@ async def sync_docs(
 
         succeeded = sum(1 for r in results if r.success)
         logger.info("Sync job %s completed: %d/%d succeeded", job_id, succeeded, len(results))
+
+        # Index downloaded documents to Qdrant
+        if succeeded > 0:
+            settings = get_settings()
+            qdrant_client = QdrantClient(settings.qdrant_url)
+            embeddings = get_embeddings()
+            indexed = ingest_documents(
+                results,
+                client=qdrant_client,
+                embeddings=embeddings,
+                collection_name=settings.qdrant_collection,
+            )
+            logger.info("Sync job %s indexed %d points to Qdrant", job_id, indexed)
 
     except Exception as exc:
         job.state = "failed"
