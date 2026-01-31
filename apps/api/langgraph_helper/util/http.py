@@ -1,12 +1,69 @@
-"""HTTP utilities with timeouts and allowlists."""
+"""HTTP utilities with timeouts, allowlists, and SSRF protection."""
 
+import ipaddress
 import logging
+from urllib.parse import urlparse
 
 import httpx
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_TIMEOUT = httpx.Timeout(connect=30.0, read=60.0, write=30.0, pool=30.0)
+
+_ALLOWED_SCHEMES = {"http", "https"}
+
+
+class SSRFError(ValueError):
+    """Raised when a URL targets a private or internal network address."""
+
+
+def validate_url(url: str) -> None:
+    """Validate a URL against SSRF attacks.
+
+    Rejects URLs targeting:
+    - Private IP ranges (10.x, 172.16-31.x, 192.168.x, 127.x)
+    - Link-local addresses (169.254.x)
+    - Loopback and unspecified addresses (0.0.0.0)
+    - Internal hostnames without dots (e.g., 'qdrant', 'api')
+    - localhost
+    - Non-HTTP schemes (file://, ftp://)
+
+    Args:
+        url: The URL to validate.
+
+    Raises:
+        SSRFError: If the URL targets an internal or private address.
+    """
+    if not url:
+        raise SSRFError("Empty URL")
+
+    parsed = urlparse(url)
+
+    # Scheme check
+    if parsed.scheme not in _ALLOWED_SCHEMES:
+        raise SSRFError(f"Disallowed URL scheme: {parsed.scheme!r}")
+
+    hostname = parsed.hostname
+    if not hostname:
+        raise SSRFError("No hostname in URL")
+
+    # Block localhost explicitly
+    if hostname == "localhost":
+        raise SSRFError(f"Blocked internal hostname: {hostname!r}")
+
+    # Block hostnames without dots (internal Docker/service names like 'qdrant', 'api')
+    if "." not in hostname:
+        raise SSRFError(f"Blocked internal hostname (no dots): {hostname!r}")
+
+    # Check if hostname is an IP address and block private/reserved ranges
+    try:
+        addr = ipaddress.ip_address(hostname)
+    except ValueError:
+        # Not an IP address — hostname is fine (has dots, not localhost)
+        return
+
+    if addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_reserved:
+        raise SSRFError(f"Blocked private/reserved IP: {hostname}")
 
 
 async def safe_fetch(
@@ -30,10 +87,12 @@ async def safe_fetch(
         The httpx.Response object.
 
     Raises:
+        SSRFError: If the URL targets a private or internal network address.
         httpx.HTTPStatusError: If the response status indicates an error (4xx/5xx).
         httpx.TimeoutException: If the request times out.
         httpx.ConnectError: If the connection fails.
     """
+    validate_url(url)
     effective_timeout = timeout or DEFAULT_TIMEOUT
     async with httpx.AsyncClient(timeout=effective_timeout, follow_redirects=True) as client:
         logger.info("Fetching URL: %s", url)
@@ -67,6 +126,7 @@ async def fetch_page(
         The response text content, stripped of leading/trailing whitespace.
 
     Raises:
+        SSRFError: If the URL targets a private or internal network address.
         httpx.HTTPStatusError: If the response status indicates an error (4xx/5xx).
         httpx.TimeoutException: If the request times out.
         httpx.ConnectError: If the connection fails.

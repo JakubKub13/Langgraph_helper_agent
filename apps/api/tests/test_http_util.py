@@ -10,8 +10,10 @@ import pytest
 
 from apps.api.langgraph_helper.util.http import (
     DEFAULT_TIMEOUT,
+    SSRFError,
     fetch_page,
     safe_fetch,
+    validate_url,
 )
 
 MOCK_HTTP = "apps.api.langgraph_helper.util.http.httpx.AsyncClient"
@@ -409,3 +411,122 @@ class TestFetchPage:
             mock_cls.return_value.__aenter__.return_value = mock_client
             await fetch_page(url)
             mock_client.get.assert_called_once_with(url, headers={})
+
+
+# ── SSRF Protection tests ──────────────────────────────────────────
+
+
+class TestValidateUrl:
+    """Test suite for SSRF URL validation."""
+
+    def test_allows_public_https_url(self) -> None:
+        """Standard HTTPS URLs should pass validation."""
+        validate_url("https://docs.langchain.com/guide")
+
+    def test_allows_public_http_url(self) -> None:
+        """Standard HTTP URLs should pass validation."""
+        validate_url("http://example.com/page")
+
+    def test_blocks_localhost(self) -> None:
+        """localhost URLs should be rejected."""
+        with pytest.raises(SSRFError):
+            validate_url("http://localhost:8000/admin")
+
+    def test_blocks_localhost_127(self) -> None:
+        """127.x.x.x addresses should be rejected."""
+        with pytest.raises(SSRFError):
+            validate_url("http://127.0.0.1/secret")
+
+    def test_blocks_127_variants(self) -> None:
+        """All 127.0.0.0/8 addresses should be rejected."""
+        with pytest.raises(SSRFError):
+            validate_url("http://127.0.0.2/secret")
+
+    def test_blocks_10_private_range(self) -> None:
+        """10.x.x.x addresses should be rejected."""
+        with pytest.raises(SSRFError):
+            validate_url("http://10.0.0.1/internal")
+
+    def test_blocks_172_16_private_range(self) -> None:
+        """172.16-31.x.x addresses should be rejected."""
+        with pytest.raises(SSRFError):
+            validate_url("http://172.16.0.1/internal")
+
+    def test_blocks_172_31_private_range(self) -> None:
+        """172.31.x.x should also be blocked."""
+        with pytest.raises(SSRFError):
+            validate_url("http://172.31.255.255/internal")
+
+    def test_allows_172_32(self) -> None:
+        """172.32.x.x is NOT private and should be allowed."""
+        validate_url("http://172.32.0.1/public")
+
+    def test_blocks_192_168_private_range(self) -> None:
+        """192.168.x.x addresses should be rejected."""
+        with pytest.raises(SSRFError):
+            validate_url("http://192.168.1.1/router")
+
+    def test_blocks_link_local_169_254(self) -> None:
+        """169.254.x.x (link-local / cloud metadata) should be rejected."""
+        with pytest.raises(SSRFError):
+            validate_url("http://169.254.169.254/latest/meta-data/")
+
+    def test_blocks_hostname_without_dot(self) -> None:
+        """Single-word hostnames (e.g., 'qdrant') should be rejected."""
+        with pytest.raises(SSRFError):
+            validate_url("http://qdrant:6333/collections")
+
+    def test_blocks_internal_docker_hostname(self) -> None:
+        """Docker internal hostnames should be rejected."""
+        with pytest.raises(SSRFError):
+            validate_url("http://api:8000/health")
+
+    def test_blocks_0_0_0_0(self) -> None:
+        """0.0.0.0 should be rejected."""
+        with pytest.raises(SSRFError):
+            validate_url("http://0.0.0.0/admin")
+
+    def test_blocks_empty_url(self) -> None:
+        """Empty URL should be rejected."""
+        with pytest.raises(SSRFError):
+            validate_url("")
+
+    def test_blocks_non_http_scheme(self) -> None:
+        """Non-HTTP schemes (file://, ftp://) should be rejected."""
+        with pytest.raises(SSRFError):
+            validate_url("file:///etc/passwd")
+
+    def test_blocks_ftp_scheme(self) -> None:
+        """FTP scheme should be rejected."""
+        with pytest.raises(SSRFError):
+            validate_url("ftp://internal.server/data")
+
+    def test_allows_url_with_path_and_query(self) -> None:
+        """URLs with paths and query params should be allowed if host is public."""
+        validate_url("https://example.com/search?q=langgraph&page=1")
+
+    def test_allows_url_with_port(self) -> None:
+        """Public URLs with non-standard ports should be allowed."""
+        validate_url("https://docs.example.com:8443/guide")
+
+
+class TestSafeFetchSSRF:
+    """Test that safe_fetch integrates SSRF validation."""
+
+    @pytest.mark.asyncio
+    async def test_safe_fetch_rejects_private_url(self) -> None:
+        """safe_fetch should raise SSRFError for private IPs."""
+        with pytest.raises(SSRFError):
+            await safe_fetch("http://169.254.169.254/latest/meta-data/")
+
+    @pytest.mark.asyncio
+    async def test_safe_fetch_rejects_localhost(self) -> None:
+        """safe_fetch should raise SSRFError for localhost."""
+        with pytest.raises(SSRFError):
+            await safe_fetch("http://localhost:6333/collections")
+
+    @pytest.mark.asyncio
+    async def test_fetch_page_rejects_private_url(self) -> None:
+        """fetch_page should raise SSRFError for private IPs."""
+        with pytest.raises(SSRFError):
+            await fetch_page("http://10.0.0.1/internal")
