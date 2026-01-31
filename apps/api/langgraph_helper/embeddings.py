@@ -98,4 +98,4 @@ def get_embeddings() -> Embeddings:
         logger.info("Using local HuggingFace embeddings with model: %s", DEFAULT_LOCAL_MODEL)
         return _create_local_embeddings(model=DEFAULT_LOCAL_MODEL)
 
-    raise ValueError(f"Unknown embedding provider: '{provider}'. " f"Must be 'gemini' or 'local'.")
+    raise ValueError(f"Unknown embedding provider: '{provider}'. Must be 'gemini' or 'local'.")

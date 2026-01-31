@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 from apps.api.langgraph_helper.settings import get_settings
 from apps.api.routers.chat import router as chat_router
+from apps.api.routers.docs import router as docs_router
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +68,7 @@ def create_app() -> FastAPI:
 
     # Include routers
     app.include_router(chat_router)
+    app.include_router(docs_router)
 
     @app.get("/health", response_model=HealthResponse)
     async def health_check() -> HealthResponse:

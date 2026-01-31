@@ -3,14 +3,38 @@
 These tests verify end-to-end behavior of the graph with various scenarios.
 All tests use @pytest.mark.asyncio and await app.ainvoke() for async execution.
 
-TDD RED Phase: Tests written FIRST to define expected behavior.
+The offline retrieve node is mocked to avoid requiring a running Qdrant
+instance.  This isolates graph wiring from external dependencies.
 """
+
+from unittest.mock import patch
 
 import pytest
 
 from apps.api.langgraph_helper.graph import app
 from apps.api.langgraph_helper.state import create_initial_state
 from apps.api.models.chat import ChatMessage, ChatRequest
+
+
+@pytest.fixture(autouse=True)
+def _mock_offline_retrieval():
+    """Mock the offline retrieval so graph tests don't need Qdrant."""
+    with (
+        patch(
+            "apps.api.langgraph_helper.nodes.retrieve.retrieve_offline",
+            return_value=[],
+        ),
+        patch("apps.api.langgraph_helper.nodes.retrieve.get_settings") as mock_settings,
+        patch("apps.api.langgraph_helper.nodes.retrieve.get_embeddings"),
+        patch("apps.api.langgraph_helper.nodes.retrieve.QdrantClient"),
+    ):
+        from unittest.mock import MagicMock
+
+        mock_settings.return_value = MagicMock(
+            qdrant_url="http://localhost:6333",
+            qdrant_collection="test_collection",
+        )
+        yield
 
 
 class TestGraphFullFlowOffline:

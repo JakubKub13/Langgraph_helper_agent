@@ -42,6 +42,7 @@ class Settings(BaseSettings):
     qdrant_collection: str = "langgraph_docs"
     cors_origins: str = "http://localhost:3000"
     tavily_api_key: SecretStr | None = None
+    data_dir: str = "data"
 
     @property
     def cors_origins_list(self) -> list[str]:
