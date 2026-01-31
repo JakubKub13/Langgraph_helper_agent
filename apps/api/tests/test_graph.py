@@ -1,10 +1,39 @@
 """Tests for the LangGraph StateGraph assembly in graph.py.
 
-TDD RED Phase: These tests are written FIRST, before implementation.
-They define the expected behavior of the StateGraph assembly.
+These tests verify graph structure, import, and basic invocation.
+External dependencies (Qdrant, Gemini) are mocked via autouse fixture.
 """
 
+from unittest.mock import AsyncMock, MagicMock, patch
+
 import pytest
+
+
+@pytest.fixture(autouse=True)
+def _mock_external_deps():
+    """Mock retrieval and LLM so graph tests don't need Qdrant or Gemini."""
+    with (
+        patch(
+            "apps.api.langgraph_helper.nodes.retrieve.retrieve_offline",
+            return_value=[],
+        ),
+        patch("apps.api.langgraph_helper.nodes.retrieve.get_settings") as mock_settings,
+        patch("apps.api.langgraph_helper.nodes.retrieve.get_embeddings"),
+        patch("apps.api.langgraph_helper.nodes.retrieve.QdrantClient"),
+        patch(
+            "apps.api.langgraph_helper.nodes.generate.generate_response",
+            new_callable=AsyncMock,
+            return_value={
+                "answer": "Mocked answer.",
+                "citations": [],
+            },
+        ),
+    ):
+        mock_settings.return_value = MagicMock(
+            qdrant_url="http://localhost:6333",
+            qdrant_collection="test_collection",
+        )
+        yield
 
 
 class TestGraphImport:
@@ -27,7 +56,6 @@ class TestGraphImport:
         """Graph app should be a compiled graph with invoke method."""
         from apps.api.langgraph_helper.graph import app
 
-        # A compiled LangGraph has invoke and ainvoke methods
         assert hasattr(app, "invoke")
         assert hasattr(app, "ainvoke")
         assert callable(app.invoke)
@@ -142,5 +170,4 @@ class TestGraphOutput:
 
         result = await app.ainvoke(initial_state)
 
-        # The route_mode_node should extract the question from the last user message
         assert result["question"] == "What is StateGraph?"

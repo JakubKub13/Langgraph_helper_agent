@@ -3,11 +3,13 @@
 These tests verify end-to-end behavior of the graph with various scenarios.
 All tests use @pytest.mark.asyncio and await app.ainvoke() for async execution.
 
-The offline retrieve node is mocked to avoid requiring a running Qdrant
-instance.  This isolates graph wiring from external dependencies.
+The offline/online retrieve nodes are mocked to avoid requiring a running
+Qdrant instance.  The generate_response function is mocked to avoid
+requiring a real Gemini API key.  This isolates graph wiring from
+external dependencies.
 """
 
-from unittest.mock import patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -15,10 +17,16 @@ from apps.api.langgraph_helper.graph import app
 from apps.api.langgraph_helper.state import create_initial_state
 from apps.api.models.chat import ChatMessage, ChatRequest
 
+# Standard mocked LLM response used across integration tests
+_MOCK_LLM_ANSWER = (
+    "LangGraph is a framework for building agents. [Source: https://example.com/docs]"
+)
+_MOCK_LLM_CITATIONS = [{"source_url": "https://example.com/docs"}]
+
 
 @pytest.fixture(autouse=True)
-def _mock_offline_retrieval():
-    """Mock the offline retrieval so graph tests don't need Qdrant."""
+def _mock_external_deps():
+    """Mock retrieval and LLM so graph tests don't need Qdrant or Gemini."""
     with (
         patch(
             "apps.api.langgraph_helper.nodes.retrieve.retrieve_offline",
@@ -27,9 +35,15 @@ def _mock_offline_retrieval():
         patch("apps.api.langgraph_helper.nodes.retrieve.get_settings") as mock_settings,
         patch("apps.api.langgraph_helper.nodes.retrieve.get_embeddings"),
         patch("apps.api.langgraph_helper.nodes.retrieve.QdrantClient"),
+        patch(
+            "apps.api.langgraph_helper.nodes.generate.generate_response",
+            new_callable=AsyncMock,
+            return_value={
+                "answer": _MOCK_LLM_ANSWER,
+                "citations": _MOCK_LLM_CITATIONS,
+            },
+        ),
     ):
-        from unittest.mock import MagicMock
-
         mock_settings.return_value = MagicMock(
             qdrant_url="http://localhost:6333",
             qdrant_collection="test_collection",
@@ -41,14 +55,14 @@ class TestGraphFullFlowOffline:
     """Integration tests for offline mode full graph flow."""
 
     @pytest.mark.asyncio
-    async def test_graph_full_flow_offline_returns_placeholder_answer(self) -> None:
-        """Full offline flow returns expected placeholder answer.
+    async def test_graph_full_flow_offline_returns_answer(self) -> None:
+        """Full offline flow returns LLM-generated answer.
 
         The graph should:
         1. Route to retrieve_offline_node
-        2. Pass through generate_answer_node (returns placeholder)
+        2. Pass through generate_answer_node (calls mocked LLM)
         3. Pass through finalize_node
-        4. Return 'placeholder answer' as the answer
+        4. Return the mocked answer
         """
         initial_state = {
             "mode": "offline",
@@ -62,21 +76,21 @@ class TestGraphFullFlowOffline:
 
         result = await app.ainvoke(initial_state)
 
-        assert result["answer"] == "placeholder answer"
+        assert result["answer"] == _MOCK_LLM_ANSWER
 
 
 class TestGraphFullFlowOnline:
     """Integration tests for online mode full graph flow."""
 
     @pytest.mark.asyncio
-    async def test_graph_full_flow_online_returns_placeholder_answer(self) -> None:
-        """Full online flow returns expected placeholder answer.
+    async def test_graph_full_flow_online_returns_answer(self) -> None:
+        """Full online flow returns LLM-generated answer.
 
         The graph should:
         1. Route to retrieve_online_node
-        2. Pass through generate_answer_node (returns placeholder)
+        2. Pass through generate_answer_node (calls mocked LLM)
         3. Pass through finalize_node
-        4. Return 'placeholder answer' as the answer
+        4. Return the mocked answer
         """
         initial_state = {
             "mode": "online",
@@ -90,7 +104,7 @@ class TestGraphFullFlowOnline:
 
         result = await app.ainvoke(initial_state)
 
-        assert result["answer"] == "placeholder answer"
+        assert result["answer"] == _MOCK_LLM_ANSWER
 
 
 class TestGraphConversationHistory:
@@ -120,10 +134,10 @@ class TestGraphConversationHistory:
 
         result = await app.ainvoke(initial_state)
 
-        # Should complete successfully with multi-turn history
         assert result is not None
         assert "answer" in result
-        assert result["answer"] == "placeholder answer"
+        assert isinstance(result["answer"], str)
+        assert len(result["answer"]) > 0
 
     @pytest.mark.asyncio
     async def test_graph_full_flow_extracts_last_user_question(self) -> None:
@@ -159,10 +173,7 @@ class TestGraphModePreservation:
 
     @pytest.mark.asyncio
     async def test_graph_full_flow_preserves_mode_offline(self) -> None:
-        """Mode 'offline' is preserved through graph execution.
-
-        The mode field should remain unchanged after graph execution.
-        """
+        """Mode 'offline' is preserved through graph execution."""
         initial_state = {
             "mode": "offline",
             "question": "",
@@ -179,10 +190,7 @@ class TestGraphModePreservation:
 
     @pytest.mark.asyncio
     async def test_graph_full_flow_preserves_mode_online(self) -> None:
-        """Mode 'online' is preserved through graph execution.
-
-        The mode field should remain unchanged after graph execution.
-        """
+        """Mode 'online' is preserved through graph execution."""
         initial_state = {
             "mode": "online",
             "question": "",
@@ -198,16 +206,12 @@ class TestGraphModePreservation:
         assert result["mode"] == "online"
 
 
-class TestGraphPlaceholderBehavior:
-    """Integration tests for placeholder behavior in current implementation."""
+class TestGraphBehavior:
+    """Integration tests for graph behavior with real LLM node."""
 
     @pytest.mark.asyncio
-    async def test_graph_full_flow_returns_empty_context_placeholder(self) -> None:
-        """Context is empty in placeholder implementation.
-
-        The current placeholder retrieve nodes return empty context.
-        This verifies that behavior is consistent.
-        """
+    async def test_graph_returns_context_from_retrieval(self) -> None:
+        """Context is populated by retrieve node (empty when mocked)."""
         initial_state = {
             "mode": "offline",
             "question": "",
@@ -220,15 +224,12 @@ class TestGraphPlaceholderBehavior:
 
         result = await app.ainvoke(initial_state)
 
+        # Retrieval is mocked to return [] so context stays empty
         assert result["context"] == []
 
     @pytest.mark.asyncio
-    async def test_graph_full_flow_returns_empty_citations_placeholder(self) -> None:
-        """Citations are empty in placeholder implementation.
-
-        The current placeholder generate node returns empty citations.
-        This verifies that behavior is consistent.
-        """
+    async def test_graph_returns_citations_from_llm(self) -> None:
+        """Citations are returned from the LLM-generated response."""
         initial_state = {
             "mode": "offline",
             "question": "",
@@ -241,7 +242,9 @@ class TestGraphPlaceholderBehavior:
 
         result = await app.ainvoke(initial_state)
 
-        assert result["citations"] == []
+        # Mocked LLM returns citations
+        assert len(result["citations"]) == 1
+        assert result["citations"][0]["source_url"] == "https://example.com/docs"
 
 
 class TestGraphStateCompleteness:
@@ -249,17 +252,7 @@ class TestGraphStateCompleteness:
 
     @pytest.mark.asyncio
     async def test_graph_state_contains_all_fields_after_execution(self) -> None:
-        """All AgentState fields present in result after execution.
-
-        The result should contain all fields defined in AgentState:
-        - mode
-        - question
-        - messages
-        - context
-        - answer
-        - citations
-        - errors
-        """
+        """All AgentState fields present in result after execution."""
         initial_state = {
             "mode": "offline",
             "question": "",
@@ -272,7 +265,6 @@ class TestGraphStateCompleteness:
 
         result = await app.ainvoke(initial_state)
 
-        # Verify all AgentState fields are present
         assert "mode" in result
         assert "question" in result
         assert "messages" in result
@@ -283,10 +275,7 @@ class TestGraphStateCompleteness:
 
     @pytest.mark.asyncio
     async def test_graph_state_fields_have_correct_types(self) -> None:
-        """All AgentState fields have correct types after execution.
-
-        Verify type correctness of each field in the result.
-        """
+        """All AgentState fields have correct types after execution."""
         initial_state = {
             "mode": "offline",
             "question": "",
@@ -299,7 +288,6 @@ class TestGraphStateCompleteness:
 
         result = await app.ainvoke(initial_state)
 
-        # Verify field types
         assert result["mode"] in ("offline", "online")
         assert isinstance(result["question"], str)
         assert isinstance(result["messages"], list)
@@ -314,11 +302,7 @@ class TestGraphWithCreateInitialState:
 
     @pytest.mark.asyncio
     async def test_graph_with_create_initial_state_offline(self) -> None:
-        """Graph works correctly with state created via create_initial_state.
-
-        Verify that the helper function creates valid initial state
-        that the graph can process successfully.
-        """
+        """Graph works correctly with state created via create_initial_state."""
         request = ChatRequest(
             mode="offline",
             messages=[
@@ -329,7 +313,7 @@ class TestGraphWithCreateInitialState:
         initial_state = create_initial_state(request)
         result = await app.ainvoke(initial_state)
 
-        assert result["answer"] == "placeholder answer"
+        assert result["answer"] == _MOCK_LLM_ANSWER
         assert result["mode"] == "offline"
 
     @pytest.mark.asyncio
@@ -345,16 +329,12 @@ class TestGraphWithCreateInitialState:
         initial_state = create_initial_state(request)
         result = await app.ainvoke(initial_state)
 
-        assert result["answer"] == "placeholder answer"
+        assert result["answer"] == _MOCK_LLM_ANSWER
         assert result["mode"] == "online"
 
     @pytest.mark.asyncio
     async def test_create_initial_state_extracts_question_correctly(self) -> None:
-        """create_initial_state extracts question from last user message.
-
-        When using create_initial_state, it should pre-populate the question
-        field with the last user message content.
-        """
+        """create_initial_state extracts question from last user message."""
         request = ChatRequest(
             mode="offline",
             messages=[
@@ -366,7 +346,6 @@ class TestGraphWithCreateInitialState:
 
         initial_state = create_initial_state(request)
 
-        # create_initial_state should extract the last user message
         assert initial_state["question"] == "Second question"
 
     @pytest.mark.asyncio
@@ -385,8 +364,7 @@ class TestGraphWithCreateInitialState:
         initial_state = create_initial_state(request)
         result = await app.ainvoke(initial_state)
 
-        assert result["answer"] == "placeholder answer"
-        # The question should be extracted (either by create_initial_state or route_mode_node)
+        assert result["answer"] == _MOCK_LLM_ANSWER
         assert result["question"] == "What is a node in LangGraph?"
 
 
@@ -395,11 +373,7 @@ class TestGraphErrorHandling:
 
     @pytest.mark.asyncio
     async def test_graph_with_empty_question_still_works(self) -> None:
-        """Graph handles empty question gracefully.
-
-        When no user message exists or question is empty, the graph
-        should still complete without crashing.
-        """
+        """Graph handles empty question gracefully."""
         initial_state = {
             "mode": "offline",
             "question": "",
@@ -412,16 +386,12 @@ class TestGraphErrorHandling:
 
         result = await app.ainvoke(initial_state)
 
-        # Should complete successfully even with empty question
         assert result is not None
         assert "answer" in result
 
     @pytest.mark.asyncio
     async def test_graph_preserves_empty_errors_list(self) -> None:
-        """Graph preserves empty errors list when no errors occur.
-
-        Under normal execution, the errors list should remain empty.
-        """
+        """Graph preserves empty errors list when no errors occur."""
         initial_state = {
             "mode": "offline",
             "question": "",

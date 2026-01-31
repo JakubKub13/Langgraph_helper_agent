@@ -1,11 +1,38 @@
 """Tests for POST /chat endpoint."""
 
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from httpx import AsyncClient
 
 from apps.api.models.chat import ChatResponse
+
+
+@pytest.fixture(autouse=True)
+def _mock_external_deps():
+    """Mock retrieval and LLM so chat tests don't need Qdrant or Gemini."""
+    with (
+        patch(
+            "apps.api.langgraph_helper.nodes.retrieve.retrieve_offline",
+            return_value=[],
+        ),
+        patch("apps.api.langgraph_helper.nodes.retrieve.get_settings") as mock_settings,
+        patch("apps.api.langgraph_helper.nodes.retrieve.get_embeddings"),
+        patch("apps.api.langgraph_helper.nodes.retrieve.QdrantClient"),
+        patch(
+            "apps.api.langgraph_helper.nodes.generate.generate_response",
+            new_callable=AsyncMock,
+            return_value={
+                "answer": "Mocked LLM answer.",
+                "citations": [],
+            },
+        ),
+    ):
+        mock_settings.return_value = MagicMock(
+            qdrant_url="http://localhost:6333",
+            qdrant_collection="test_collection",
+        )
+        yield
 
 
 class TestChatEndpointExists:
