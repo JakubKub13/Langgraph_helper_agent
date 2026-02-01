@@ -13,12 +13,7 @@ import logging
 import re
 from functools import lru_cache
 
-from google.api_core.exceptions import (
-    GoogleAPIError,
-    InvalidArgument,
-    ResourceExhausted,
-    ServiceUnavailable,
-)
+from google.genai.errors import APIError, ClientError, ServerError
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_google_genai import ChatGoogleGenerativeAI
@@ -71,10 +66,12 @@ def get_llm() -> ChatGoogleGenerativeAI:
 
 
 def _is_retryable_error(exception: BaseException) -> bool:
-    """Check if an exception is retryable (429/5xx but not 400)."""
-    if isinstance(exception, InvalidArgument):
-        return False
-    return isinstance(exception, ResourceExhausted | ServiceUnavailable | GoogleAPIError)
+    """Check if an exception is retryable (429/5xx but not other 4xx)."""
+    if isinstance(exception, ServerError):
+        return True
+    if isinstance(exception, ClientError):
+        return getattr(exception, "code", 0) == 429
+    return False
 
 
 @retry(
@@ -242,23 +239,23 @@ async def generate_response(
             extra={"question_length": len(question), "answer_length": len(answer)},
         )
         return {"answer": answer, "citations": citations}
-    except ResourceExhausted:
-        logger.exception(
-            "LLM rate limit exceeded after retries",
-            extra={"error_type": "ResourceExhausted", "model": DEFAULT_MODEL},
-        )
-        return {
-            "answer": (
-                "The service is experiencing too many requests. "
-                "Please try again in a moment."
-            ),
-            "citations": [],
-            "is_error": True,
-        }
-    except InvalidArgument:
+    except ClientError as e:
+        if getattr(e, "code", 0) == 429:
+            logger.exception(
+                "LLM rate limit exceeded after retries",
+                extra={"error_type": "ClientError_429", "model": DEFAULT_MODEL},
+            )
+            return {
+                "answer": (
+                    "The service is experiencing too many requests. "
+                    "Please try again in a moment."
+                ),
+                "citations": [],
+                "is_error": True,
+            }
         logger.exception(
             "LLM received invalid request",
-            extra={"error_type": "InvalidArgument", "model": DEFAULT_MODEL},
+            extra={"error_type": "ClientError", "model": DEFAULT_MODEL},
         )
         return {
             "answer": (
@@ -268,10 +265,10 @@ async def generate_response(
             "citations": [],
             "is_error": True,
         }
-    except (ServiceUnavailable, GoogleAPIError):
+    except ServerError:
         logger.exception(
             "LLM service temporarily unavailable after retries",
-            extra={"error_type": "ServiceUnavailable", "model": DEFAULT_MODEL},
+            extra={"error_type": "ServerError", "model": DEFAULT_MODEL},
         )
         return {
             "answer": (
