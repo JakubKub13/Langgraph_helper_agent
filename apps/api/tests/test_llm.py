@@ -6,13 +6,26 @@ TDD RED Phase: Tests written FIRST before implementation.
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from google.api_core.exceptions import (
-    GoogleAPIError,
-    InvalidArgument,
-    ResourceExhausted,
-    ServiceUnavailable,
-)
+from google.genai.errors import ClientError, ServerError
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+
+# Helper factories for google.genai exceptions
+
+
+def _rate_limited(msg: str = "429") -> ClientError:
+    return ClientError(429, {"error": {"message": msg, "status": "RESOURCE_EXHAUSTED"}})
+
+
+def _bad_request(msg: str = "400") -> ClientError:
+    return ClientError(400, {"error": {"message": msg, "status": "INVALID_ARGUMENT"}})
+
+
+def _unavailable(msg: str = "503") -> ServerError:
+    return ServerError(503, {"error": {"message": msg, "status": "UNAVAILABLE"}})
+
+
+def _server_error(msg: str = "500") -> ServerError:
+    return ServerError(500, {"error": {"message": msg, "status": "INTERNAL"}})
 
 
 class TestGetLlm:
@@ -457,13 +470,13 @@ class TestInvokeWithRetry:
         assert mock_llm.ainvoke.call_count == 1
 
     @pytest.mark.asyncio
-    async def test_invoke_with_retry_retries_on_resource_exhausted(self) -> None:
-        """Should retry when ResourceExhausted (429) is raised."""
+    async def test_invoke_with_retry_retries_on_rate_limit(self) -> None:
+        """Should retry when ClientError 429 (rate limit) is raised."""
         from apps.api.langgraph_helper.llm import _invoke_with_retry
 
         mock_llm = AsyncMock()
         mock_llm.ainvoke.side_effect = [
-            ResourceExhausted("429 rate limited"),
+            _rate_limited("429 rate limited"),
             AIMessage(content="Success after retry"),
         ]
 
@@ -473,13 +486,13 @@ class TestInvokeWithRetry:
         assert mock_llm.ainvoke.call_count == 2  # noqa: PLR2004
 
     @pytest.mark.asyncio
-    async def test_invoke_with_retry_retries_on_service_unavailable(self) -> None:
-        """Should retry when ServiceUnavailable (503) is raised."""
+    async def test_invoke_with_retry_retries_on_server_error(self) -> None:
+        """Should retry when ServerError (5xx) is raised."""
         from apps.api.langgraph_helper.llm import _invoke_with_retry
 
         mock_llm = AsyncMock()
         mock_llm.ainvoke.side_effect = [
-            ServiceUnavailable("503 unavailable"),
+            _unavailable("503 unavailable"),
             AIMessage(content="Success after retry"),
         ]
 
@@ -489,13 +502,13 @@ class TestInvokeWithRetry:
         assert mock_llm.ainvoke.call_count == 2  # noqa: PLR2004
 
     @pytest.mark.asyncio
-    async def test_invoke_with_retry_retries_on_google_api_error(self) -> None:
-        """Should retry when GoogleAPIError (5xx) is raised."""
+    async def test_invoke_with_retry_retries_on_500_error(self) -> None:
+        """Should retry when ServerError (500) is raised."""
         from apps.api.langgraph_helper.llm import _invoke_with_retry
 
         mock_llm = AsyncMock()
         mock_llm.ainvoke.side_effect = [
-            GoogleAPIError("500 internal server error"),
+            _server_error("500 internal server error"),
             AIMessage(content="Success after retry"),
         ]
 
@@ -505,14 +518,14 @@ class TestInvokeWithRetry:
         assert mock_llm.ainvoke.call_count == 2  # noqa: PLR2004
 
     @pytest.mark.asyncio
-    async def test_invoke_with_retry_does_not_retry_on_invalid_argument(self) -> None:
-        """Should NOT retry when InvalidArgument (400) is raised."""
+    async def test_invoke_with_retry_does_not_retry_on_bad_request(self) -> None:
+        """Should NOT retry when ClientError 400 (bad request) is raised."""
         from apps.api.langgraph_helper.llm import _invoke_with_retry
 
         mock_llm = AsyncMock()
-        mock_llm.ainvoke.side_effect = InvalidArgument("400 bad request")
+        mock_llm.ainvoke.side_effect = _bad_request("400 bad request")
 
-        with pytest.raises(InvalidArgument):
+        with pytest.raises(ClientError):
             await _invoke_with_retry(mock_llm, [])
 
         assert mock_llm.ainvoke.call_count == 1
@@ -536,9 +549,9 @@ class TestInvokeWithRetry:
         from apps.api.langgraph_helper.llm import _invoke_with_retry
 
         mock_llm = AsyncMock()
-        mock_llm.ainvoke.side_effect = ResourceExhausted("429 always failing")
+        mock_llm.ainvoke.side_effect = _rate_limited("429 always failing")
 
-        with pytest.raises(ResourceExhausted):
+        with pytest.raises(ClientError):
             await _invoke_with_retry(mock_llm, [])
 
         assert mock_llm.ainvoke.call_count == 3  # noqa: PLR2004
@@ -550,8 +563,8 @@ class TestInvokeWithRetry:
 
         mock_llm = AsyncMock()
         mock_llm.ainvoke.side_effect = [
-            ResourceExhausted("429 first"),
-            ServiceUnavailable("503 second"),
+            _rate_limited("429 first"),
+            _unavailable("503 second"),
             AIMessage(content="Third time's the charm"),
         ]
 
@@ -570,7 +583,7 @@ class TestGenerateResponseRetryIntegration:
         from apps.api.langgraph_helper.llm import generate_response
 
         mock_llm = AsyncMock()
-        mock_llm.ainvoke.side_effect = ResourceExhausted("429 rate limited")
+        mock_llm.ainvoke.side_effect = _rate_limited("429 rate limited")
 
         result = await generate_response(
             question="Test?",
@@ -578,7 +591,7 @@ class TestGenerateResponseRetryIntegration:
             llm=mock_llm,
         )
 
-        assert "rate limit" in result["answer"].lower() or "too many" in result["answer"].lower()
+        assert "too many" in result["answer"].lower()
         assert result["citations"] == []
 
     @pytest.mark.asyncio
@@ -587,7 +600,7 @@ class TestGenerateResponseRetryIntegration:
         from apps.api.langgraph_helper.llm import generate_response
 
         mock_llm = AsyncMock()
-        mock_llm.ainvoke.side_effect = ServiceUnavailable("503 unavailable")
+        mock_llm.ainvoke.side_effect = _unavailable("503 unavailable")
 
         result = await generate_response(
             question="Test?",
@@ -607,7 +620,7 @@ class TestGenerateResponseRetryIntegration:
         from apps.api.langgraph_helper.llm import generate_response
 
         mock_llm = AsyncMock()
-        mock_llm.ainvoke.side_effect = InvalidArgument("400 bad request")
+        mock_llm.ainvoke.side_effect = _bad_request("400 bad request")
 
         result = await generate_response(
             question="Test?",
@@ -625,7 +638,7 @@ class TestGenerateResponseRetryIntegration:
 
         mock_llm = AsyncMock()
         mock_llm.ainvoke.side_effect = [
-            ResourceExhausted("429"),
+            _rate_limited("429"),
             AIMessage(content="Answer after retry. [Source: http://example.com]"),
         ]
 
@@ -642,29 +655,29 @@ class TestGenerateResponseRetryIntegration:
 class TestIsRetryableError:
     """Direct unit tests for _is_retryable_error() predicate."""
 
-    def test_resource_exhausted_is_retryable(self) -> None:
-        """ResourceExhausted (429) should be retryable."""
+    def test_rate_limit_is_retryable(self) -> None:
+        """ClientError 429 (rate limit) should be retryable."""
         from apps.api.langgraph_helper.llm import _is_retryable_error
 
-        assert _is_retryable_error(ResourceExhausted("429")) is True
+        assert _is_retryable_error(_rate_limited("429")) is True
 
-    def test_service_unavailable_is_retryable(self) -> None:
-        """ServiceUnavailable (503) should be retryable."""
+    def test_server_unavailable_is_retryable(self) -> None:
+        """ServerError 503 should be retryable."""
         from apps.api.langgraph_helper.llm import _is_retryable_error
 
-        assert _is_retryable_error(ServiceUnavailable("503")) is True
+        assert _is_retryable_error(_unavailable("503")) is True
 
-    def test_google_api_error_is_retryable(self) -> None:
-        """GoogleAPIError (generic 5xx) should be retryable."""
+    def test_server_500_is_retryable(self) -> None:
+        """ServerError 500 should be retryable."""
         from apps.api.langgraph_helper.llm import _is_retryable_error
 
-        assert _is_retryable_error(GoogleAPIError("500")) is True
+        assert _is_retryable_error(_server_error("500")) is True
 
-    def test_invalid_argument_is_not_retryable(self) -> None:
-        """InvalidArgument (400) should NOT be retryable."""
+    def test_bad_request_is_not_retryable(self) -> None:
+        """ClientError 400 (bad request) should NOT be retryable."""
         from apps.api.langgraph_helper.llm import _is_retryable_error
 
-        assert _is_retryable_error(InvalidArgument("400")) is False
+        assert _is_retryable_error(_bad_request("400")) is False
 
     def test_value_error_is_not_retryable(self) -> None:
         """ValueError should NOT be retryable."""

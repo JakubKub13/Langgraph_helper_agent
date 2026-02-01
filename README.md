@@ -119,8 +119,8 @@ A production-ready Q&A agent that answers **LangGraph** and **LangChain (V1)** q
 | **Runtime** | Python | >= 3.11 |
 | **Runtime** | Node.js | 20 (Alpine) |
 | **Backend Framework** | FastAPI | >= 0.109.0, < 0.115.0 |
-| **Graph Engine** | LangGraph | >= 0.2.0, < 0.3.0 |
-| **Chain Framework** | LangChain | >= 0.3.0, < 0.4.0 |
+| **Graph Engine** | LangGraph | >= 1.0.0, < 2.0.0 (1.0.7) |
+| **Chain Framework** | LangChain | >= 1.0.0, < 2.0.0 (1.2.7) |
 | **LLM** | Google Gemini 2.0-Flash | Latest |
 | **Embeddings** | Gemini `text-embedding-004` | 768-dim vectors |
 | **Vector Database** | Qdrant | v1.12.6 |
