@@ -10,6 +10,7 @@ import copy
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from apps.api.langgraph_helper.nodes.retrieve import (
+    _classify_retrieval_error,
     retrieve_offline_node,
     retrieve_online_node,
 )
@@ -195,7 +196,7 @@ class TestRetrieveOfflineNode:
         mock_embeddings: MagicMock,
         mock_retrieve: MagicMock,
     ) -> None:
-        """On exception, node should return empty context and add error."""
+        """On exception, node should return empty context and add categorised error."""
         mock_settings.return_value = MagicMock(
             qdrant_url="http://localhost:6333",
             qdrant_collection="test_collection",
@@ -207,7 +208,7 @@ class TestRetrieveOfflineNode:
         assert result["context"] == []
         assert "errors" in result
         assert len(result["errors"]) == 1
-        assert "Qdrant connection refused" in result["errors"][0]
+        assert "connection" in result["errors"][0].lower()
 
     @patch("apps.api.langgraph_helper.nodes.retrieve.retrieve_offline")
     @patch("apps.api.langgraph_helper.nodes.retrieve.get_embeddings")
@@ -233,6 +234,28 @@ class TestRetrieveOfflineNode:
         assert len(result["errors"]) == 2
         assert result["errors"][0] == "prior error"
         assert "Search failed" in result["errors"][1]
+
+    @patch("apps.api.langgraph_helper.nodes.retrieve.retrieve_offline")
+    @patch("apps.api.langgraph_helper.nodes.retrieve.get_embeddings")
+    @patch("apps.api.langgraph_helper.nodes.retrieve.get_settings")
+    @patch("apps.api.langgraph_helper.nodes.retrieve.QdrantClient")
+    def test_connection_error_categorised_as_qdrant(
+        self,
+        mock_qdrant_cls: MagicMock,
+        mock_settings: MagicMock,
+        mock_embeddings: MagicMock,
+        mock_retrieve: MagicMock,
+    ) -> None:
+        """Connection errors should be categorised with 'Qdrant connection error' prefix."""
+        mock_settings.return_value = MagicMock(
+            qdrant_url="http://localhost:6333",
+            qdrant_collection="test_collection",
+        )
+        mock_retrieve.side_effect = ConnectionError("Connection refused")
+
+        result = retrieve_offline_node(_make_state())
+
+        assert result["errors"][0].startswith("Qdrant connection error:")
 
     @patch("apps.api.langgraph_helper.nodes.retrieve.retrieve_offline")
     @patch("apps.api.langgraph_helper.nodes.retrieve.get_embeddings")
@@ -613,3 +636,40 @@ class TestRetrieveOnlineNode:
         assert call_kwargs["collection_name"] == "my_collection"
         assert "client" in call_kwargs
         assert "embeddings" in call_kwargs
+
+
+# ===========================================================================
+# TestClassifyRetrievalError
+# ===========================================================================
+class TestClassifyRetrievalError:
+    """Tests for _classify_retrieval_error helper."""
+
+    def test_connection_refused(self) -> None:
+        """Connection refused errors should be classified as Qdrant connection."""
+        result = _classify_retrieval_error(ConnectionError("Connection refused"))
+        assert result.startswith("Qdrant connection error:")
+
+    def test_timeout(self) -> None:
+        """Timeout errors should be classified as Qdrant connection."""
+        result = _classify_retrieval_error(TimeoutError("Connection timed out"))
+        assert result.startswith("Qdrant connection error:")
+
+    def test_unreachable(self) -> None:
+        """Unreachable errors should be classified as Qdrant connection."""
+        result = _classify_retrieval_error(OSError("Network unreachable"))
+        assert result.startswith("Qdrant connection error:")
+
+    def test_collection_not_found(self) -> None:
+        """Collection not found should be classified accordingly."""
+        result = _classify_retrieval_error(RuntimeError("Collection 'xyz' not found"))
+        assert result.startswith("Collection not found error:")
+
+    def test_embedding_error(self) -> None:
+        """Embedding errors should be classified as Embedding API."""
+        result = _classify_retrieval_error(RuntimeError("embed_query failed: 429 quota"))
+        assert result.startswith("Embedding API error:")
+
+    def test_generic_error(self) -> None:
+        """Unrecognised errors should use generic prefix."""
+        result = _classify_retrieval_error(ValueError("something unexpected"))
+        assert result.startswith("Retrieval failed:")

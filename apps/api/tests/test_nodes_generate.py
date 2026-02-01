@@ -11,6 +11,7 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from apps.api.langgraph_helper.nodes.generate import (
+    _build_retrieval_error_message,
     _enrich_citations,
     _extract_context_citations,
     _merge_citations,
@@ -469,8 +470,85 @@ class TestGenerateAnswerNode:
 
         result = await generate_answer_node(state)
 
-        assert "error" in result["answer"].lower() or "encountered" in result["answer"].lower()
+        assert "unavailable" in result["answer"].lower() or "error" in result["answer"].lower()
         assert result["citations"] == []
+
+    @patch("apps.api.langgraph_helper.nodes.generate.generate_response", new_callable=AsyncMock)
+    @pytest.mark.asyncio
+    async def test_empty_context_offline_suggests_online_mode(self, mock_gen: AsyncMock) -> None:
+        """In offline mode with empty context, should suggest online mode."""
+        state = _make_state(context=[], question="What is LangGraph?")
+
+        result = await generate_answer_node(state)
+
+        assert "online" in result["answer"].lower()
+        assert result["citations"] == []
+        mock_gen.assert_not_awaited()
+
+    @patch("apps.api.langgraph_helper.nodes.generate.generate_response", new_callable=AsyncMock)
+    @pytest.mark.asyncio
+    async def test_empty_context_online_still_calls_llm(self, mock_gen: AsyncMock) -> None:
+        """In online mode with empty context, should still call LLM."""
+        mock_gen.return_value = {"answer": "Some answer", "citations": []}
+        state = AgentState(
+            mode="online",
+            question="What is LangGraph?",
+            messages=[{"role": "user", "content": "What is LangGraph?"}],
+            context=[],
+            answer="",
+            citations=[],
+            errors=[],
+        )
+
+        result = await generate_answer_node(state)
+
+        mock_gen.assert_awaited_once()
+        assert result["answer"] == "Some answer"
+
+    @patch("apps.api.langgraph_helper.nodes.generate.generate_response", new_callable=AsyncMock)
+    @pytest.mark.asyncio
+    async def test_llm_error_does_not_attach_context_citations(self, mock_gen: AsyncMock) -> None:
+        """When LLM returns an error, context citations should NOT be attached."""
+        mock_gen.return_value = {
+            "answer": "The service is experiencing too many requests.",
+            "citations": [],
+            "is_error": True,
+        }
+        state = _make_state(context=_sample_context())
+
+        result = await generate_answer_node(state)
+
+        assert result["citations"] == []
+        assert "too many requests" in result["answer"].lower()
+
+    @pytest.mark.asyncio
+    async def test_qdrant_connection_error_gives_friendly_message(self) -> None:
+        """Qdrant connection errors should produce a knowledge-base message."""
+        state = _make_state(errors=["Qdrant connection error: Connection refused"])
+
+        result = await generate_answer_node(state)
+
+        assert "knowledge base" in result["answer"].lower()
+        assert "unavailable" in result["answer"].lower()
+
+    @pytest.mark.asyncio
+    async def test_collection_not_found_suggests_sync(self) -> None:
+        """Collection not found should suggest syncing docs."""
+        state = _make_state(errors=["Collection not found error: Collection 'xyz' not found"])
+
+        result = await generate_answer_node(state)
+
+        assert "sync" in result["answer"].lower()
+
+    @pytest.mark.asyncio
+    async def test_embedding_error_gives_friendly_message(self) -> None:
+        """Embedding API errors should produce a service message."""
+        state = _make_state(errors=["Embedding API error: 429 quota exceeded"])
+
+        result = await generate_answer_node(state)
+
+        assert "embedding" in result["answer"].lower()
+        assert "unavailable" in result["answer"].lower()
 
     @patch("apps.api.langgraph_helper.nodes.generate.generate_response", new_callable=AsyncMock)
     @pytest.mark.asyncio
@@ -518,19 +596,14 @@ class TestGenerateAnswerNode:
         assert messages[0]["role"] == "user"
         assert messages[2]["content"] == "What is LangGraph?"
 
-    @patch("apps.api.langgraph_helper.nodes.generate.generate_response", new_callable=AsyncMock)
     @pytest.mark.asyncio
-    async def test_handles_empty_context(self, mock_gen: AsyncMock) -> None:
-        """Node should work correctly with empty context."""
-        mock_gen.return_value = {
-            "answer": "I don't have enough context.",
-            "citations": [],
-        }
+    async def test_handles_empty_context_offline_suggests_online(self) -> None:
+        """In offline mode with empty context, should suggest online mode."""
         state = _make_state(context=[])
 
         result = await generate_answer_node(state)
 
-        assert result["answer"] == "I don't have enough context."
+        assert "online" in result["answer"].lower()
         assert result["citations"] == []
 
     @patch("apps.api.langgraph_helper.nodes.generate.generate_response", new_callable=AsyncMock)
@@ -614,3 +687,39 @@ class TestGenerateAnswerNode:
         assert len(result["citations"]) == 1
         assert result["citations"][0]["source_url"] == "https://example.com/docs"
         assert result["citations"][0]["title"] == "Getting Started"
+
+
+# ===========================================================================
+# TestBuildRetrievalErrorMessage
+# ===========================================================================
+class TestBuildRetrievalErrorMessage:
+    """Tests for _build_retrieval_error_message helper."""
+
+    def test_connection_error_message(self) -> None:
+        """Connection errors should mention knowledge base unavailability."""
+        msg = _build_retrieval_error_message(["Qdrant connection error: refused"])
+        assert "knowledge base" in msg.lower()
+        assert "unavailable" in msg.lower()
+
+    def test_collection_not_found_message(self) -> None:
+        """Collection not found should suggest syncing docs."""
+        msg = _build_retrieval_error_message(["Collection not found error: xyz"])
+        assert "sync" in msg.lower()
+
+    def test_embedding_error_message(self) -> None:
+        """Embedding errors should mention embedding service."""
+        msg = _build_retrieval_error_message(["Embedding API error: 429"])
+        assert "embedding" in msg.lower()
+
+    def test_generic_error_message(self) -> None:
+        """Unrecognised errors should return generic message."""
+        msg = _build_retrieval_error_message(["Retrieval failed: unknown"])
+        assert "error" in msg.lower()
+
+    def test_uses_first_matching_category(self) -> None:
+        """When multiple errors exist, use the first categorised one."""
+        msg = _build_retrieval_error_message([
+            "Qdrant connection error: refused",
+            "Embedding API error: 429",
+        ])
+        assert "knowledge base" in msg.lower()

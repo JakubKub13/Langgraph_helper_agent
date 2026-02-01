@@ -3,9 +3,8 @@
 TDD RED Phase: Tests written FIRST before implementation.
 """
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
-import httpx
 import pytest
 from httpx import AsyncClient
 
@@ -25,57 +24,8 @@ class TestDocsSyncEndpointExists:
         """POST /docs/sync should return a non-404 status code (route exists)."""
         response = await test_client.post(
             "/docs/sync",
-            headers={"X-Admin-Token": "test-admin-token"},
         )
         assert response.status_code != 404
-
-
-class TestDocsSyncAdminAuth:
-    """Test admin token protection on POST /docs/sync."""
-
-    @pytest.mark.asyncio
-    async def test_rejects_missing_admin_token(self, test_client: AsyncClient) -> None:
-        """POST /docs/sync without X-Admin-Token should return 422."""
-        response = await test_client.post("/docs/sync")
-        assert response.status_code == 422
-
-    @pytest.mark.asyncio
-    async def test_rejects_invalid_admin_token(self, test_client: AsyncClient) -> None:
-        """POST /docs/sync with wrong token should return 403."""
-        response = await test_client.post(
-            "/docs/sync",
-            headers={"X-Admin-Token": "wrong-token"},
-        )
-        assert response.status_code == 403
-
-    @pytest.mark.asyncio
-    async def test_accepts_valid_admin_token(self, test_client: AsyncClient) -> None:
-        """POST /docs/sync with correct token should not return 403."""
-        mock_response = MagicMock(spec=httpx.Response)
-        mock_response.content = b"doc content"
-
-        with (
-            patch(
-                "apps.api.routers.docs.download_all_docs",
-                new_callable=AsyncMock,
-                return_value=[
-                    DownloadResult(
-                        url="https://example.com/doc.txt",
-                        source="langgraph",
-                        doc_type="llms.txt",
-                        file_path="/tmp/langgraph_llms.txt",
-                        sha256="abc123",
-                        fetched_at="2025-01-01T00:00:00+00:00",
-                    ),
-                ],
-            ),
-            patch(_INGEST_PATCH, return_value=0),
-        ):
-            response = await test_client.post(
-                "/docs/sync",
-                headers={"X-Admin-Token": "test-admin-token"},
-            )
-        assert response.status_code != 403
 
 
 class TestDocsSyncHappyPath:
@@ -91,8 +41,7 @@ class TestDocsSyncHappyPath:
         ):
             response = await test_client.post(
                 "/docs/sync",
-                headers={"X-Admin-Token": "test-admin-token"},
-            )
+                )
         data = response.json()
         assert data["started"] is True
 
@@ -106,8 +55,7 @@ class TestDocsSyncHappyPath:
         ):
             response = await test_client.post(
                 "/docs/sync",
-                headers={"X-Admin-Token": "test-admin-token"},
-            )
+                )
         data = response.json()
         assert "job_id" in data
         assert isinstance(data["job_id"], str)
@@ -123,8 +71,7 @@ class TestDocsSyncHappyPath:
         ):
             response = await test_client.post(
                 "/docs/sync",
-                headers={"X-Admin-Token": "test-admin-token"},
-            )
+                )
         assert response.status_code == 200
 
 
@@ -150,8 +97,7 @@ class TestDocsSyncStatusEndpoint:
         ):
             sync_resp = await test_client.post(
                 "/docs/sync",
-                headers={"X-Admin-Token": "test-admin-token"},
-            )
+                )
         job_id = sync_resp.json()["job_id"]
         response = await test_client.get(f"/docs/sync/{job_id}")
         assert response.status_code == 200
@@ -166,8 +112,7 @@ class TestDocsSyncStatusEndpoint:
         ):
             sync_response = await test_client.post(
                 "/docs/sync",
-                headers={"X-Admin-Token": "test-admin-token"},
-            )
+                )
         job_id = sync_response.json()["job_id"]
 
         status_response = await test_client.get(f"/docs/sync/{job_id}")
@@ -200,8 +145,7 @@ class TestDocsSyncStatusEndpoint:
         ):
             sync_response = await test_client.post(
                 "/docs/sync",
-                headers={"X-Admin-Token": "test-admin-token"},
-            )
+                )
         job_id = sync_response.json()["job_id"]
 
         status_response = await test_client.get(f"/docs/sync/{job_id}")
@@ -219,8 +163,7 @@ class TestDocsSyncStatusEndpoint:
         ):
             sync_response = await test_client.post(
                 "/docs/sync",
-                headers={"X-Admin-Token": "test-admin-token"},
-            )
+                )
         job_id = sync_response.json()["job_id"]
 
         status_response = await test_client.get(f"/docs/sync/{job_id}")
@@ -301,8 +244,7 @@ class TestDocsStatusEndpoint:
         ):
             await test_client.post(
                 "/docs/sync",
-                headers={"X-Admin-Token": "test-admin-token"},
-            )
+                )
 
         response = await test_client.get("/docs/status")
         data = response.json()
@@ -336,8 +278,7 @@ class TestDocsStatusEndpoint:
         ):
             await test_client.post(
                 "/docs/sync",
-                headers={"X-Admin-Token": "test-admin-token"},
-            )
+                )
 
         response = await test_client.get("/docs/status")
         data = response.json()
@@ -381,8 +322,7 @@ class TestDocsSyncIngestion:
         ):
             await test_client.post(
                 "/docs/sync",
-                headers={"X-Admin-Token": "test-admin-token"},
-            )
+                )
 
         mock_ingest.assert_called_once()
         call_kwargs = mock_ingest.call_args
@@ -403,8 +343,7 @@ class TestDocsSyncIngestion:
         ):
             await test_client.post(
                 "/docs/sync",
-                headers={"X-Admin-Token": "test-admin-token"},
-            )
+                )
 
         mock_ingest.assert_not_called()
 
@@ -433,8 +372,7 @@ class TestDocsSyncIngestion:
         ):
             await test_client.post(
                 "/docs/sync",
-                headers={"X-Admin-Token": "test-admin-token"},
-            )
+                )
 
         mock_ingest.assert_not_called()
 
@@ -464,8 +402,7 @@ class TestDocsSyncIngestion:
         ):
             sync_response = await test_client.post(
                 "/docs/sync",
-                headers={"X-Admin-Token": "test-admin-token"},
-            )
+                )
 
         job_id = sync_response.json()["job_id"]
         status_response = await test_client.get(f"/docs/sync/{job_id}")

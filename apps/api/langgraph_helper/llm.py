@@ -243,34 +243,54 @@ async def generate_response(
         )
         return {"answer": answer, "citations": citations}
     except ResourceExhausted:
-        logger.exception("LLM rate limit exceeded after retries")
+        logger.exception(
+            "LLM rate limit exceeded after retries",
+            extra={"error_type": "ResourceExhausted", "model": DEFAULT_MODEL},
+        )
         return {
             "answer": (
-                "The service is experiencing too many requests. Please try again in a moment."
+                "The service is experiencing too many requests. "
+                "Please try again in a moment."
             ),
             "citations": [],
+            "is_error": True,
         }
     except InvalidArgument:
-        logger.exception("LLM received invalid request")
+        logger.exception(
+            "LLM received invalid request",
+            extra={"error_type": "InvalidArgument", "model": DEFAULT_MODEL},
+        )
         return {
             "answer": (
                 "I'm sorry, I encountered an error generating a response. "
                 "Please try again in a moment."
             ),
             "citations": [],
+            "is_error": True,
         }
     except (ServiceUnavailable, GoogleAPIError):
-        logger.exception("LLM service temporarily unavailable after retries")
+        logger.exception(
+            "LLM service temporarily unavailable after retries",
+            extra={"error_type": "ServiceUnavailable", "model": DEFAULT_MODEL},
+        )
         return {
-            "answer": ("The LLM service is temporarily unavailable. Please try again in a moment."),
+            "answer": (
+                "The LLM service is temporarily unavailable. "
+                "Please try again in a moment."
+            ),
             "citations": [],
+            "is_error": True,
         }
     except Exception:
-        logger.exception("LLM generation failed")
+        logger.exception(
+            "LLM generation failed",
+            extra={"error_type": "Unknown", "model": DEFAULT_MODEL},
+        )
         return {
             "answer": (
                 "I'm sorry, I encountered an error generating a response. "
                 "Please try again in a moment."
             ),
             "citations": [],
+            "is_error": True,
         }

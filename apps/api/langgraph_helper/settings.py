@@ -12,7 +12,6 @@ class Settings(BaseSettings):
 
     Required:
         gemini_api_key: Google Gemini API key for LLM and embeddings
-        admin_token: Token for protected admin endpoints
 
     Optional (with defaults):
         agent_mode: 'offline' (Qdrant only) or 'online' (web search enabled)
@@ -32,9 +31,9 @@ class Settings(BaseSettings):
 
     # Required fields
     gemini_api_key: SecretStr
-    admin_token: SecretStr
 
     # Optional fields with defaults
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     agent_mode: Literal["offline", "online"] = "offline"
     embedding_provider: Literal["gemini", "local"] = "gemini"
     embedding_model: str = "text-embedding-004"

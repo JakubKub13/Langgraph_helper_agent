@@ -23,7 +23,6 @@ class TestSettingsClass:
 
         # Required fields (no defaults)
         assert hasattr(settings, "gemini_api_key")
-        assert hasattr(settings, "admin_token")
 
         # Optional fields (have defaults)
         assert hasattr(settings, "agent_mode")
@@ -41,25 +40,11 @@ class TestRequiredVariables:
         """Settings should fail without GEMINI_API_KEY."""
         from apps.api.langgraph_helper.settings import Settings
 
-        os.environ["ADMIN_TOKEN"] = "test-token"
-
         with pytest.raises(ValidationError) as exc_info:
             Settings(_env_file=None)
 
         errors = exc_info.value.errors()
         assert any(e["loc"] == ("gemini_api_key",) and e["type"] == "missing" for e in errors)
-
-    def test_admin_token_required(self) -> None:
-        """Settings should fail without ADMIN_TOKEN."""
-        from apps.api.langgraph_helper.settings import Settings
-
-        os.environ["GEMINI_API_KEY"] = "test-key"
-
-        with pytest.raises(ValidationError) as exc_info:
-            Settings(_env_file=None)
-
-        errors = exc_info.value.errors()
-        assert any(e["loc"] == ("admin_token",) and e["type"] == "missing" for e in errors)
 
     def test_loads_required_from_env(self, env_with_required_vars: None) -> None:
         """Settings should load required values from environment."""
@@ -68,7 +53,6 @@ class TestRequiredVariables:
         settings = Settings()
 
         assert settings.gemini_api_key.get_secret_value() == "test-gemini-key"
-        assert settings.admin_token.get_secret_value() == "test-admin-token"
 
 
 class TestDefaultValues:
@@ -185,6 +169,33 @@ class TestEnvironmentOverrides:
         os.environ["EMBEDDING_MODEL"] = "text-embedding-005"
         settings = Settings()
         assert settings.embedding_model == "text-embedding-005"
+
+
+class TestLogLevelSetting:
+    """Test the log_level setting."""
+
+    def test_log_level_defaults_to_info(self, env_with_required_vars: None) -> None:
+        """Log level should default to INFO."""
+        from apps.api.langgraph_helper.settings import Settings
+
+        settings = Settings()
+        assert settings.log_level == "INFO"
+
+    def test_log_level_can_be_debug(self, env_with_required_vars: None) -> None:
+        """Log level can be set to DEBUG."""
+        from apps.api.langgraph_helper.settings import Settings
+
+        os.environ["LOG_LEVEL"] = "DEBUG"
+        settings = Settings()
+        assert settings.log_level == "DEBUG"
+
+    def test_log_level_rejects_invalid_value(self, env_with_required_vars: None) -> None:
+        """Log level should reject invalid values."""
+        from apps.api.langgraph_helper.settings import Settings
+
+        os.environ["LOG_LEVEL"] = "VERBOSE"
+        with pytest.raises(ValidationError):
+            Settings()
 
 
 class TestModeValidation:

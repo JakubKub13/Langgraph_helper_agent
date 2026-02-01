@@ -4,7 +4,7 @@ import logging
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, HTTPException
 from qdrant_client import QdrantClient
 
 from apps.api.langgraph_helper.embeddings import get_embeddings
@@ -60,20 +60,6 @@ def _reset_sync_state() -> None:
 # ── Helper ──────────────────────────────────────────────────────────
 
 
-def _verify_admin_token(token: str) -> None:
-    """Verify the admin token matches the configured value.
-
-    Args:
-        token: The token from the X-Admin-Token header.
-
-    Raises:
-        HTTPException: 403 if the token is invalid.
-    """
-    settings = get_settings()
-    if token != settings.admin_token.get_secret_value():
-        raise HTTPException(status_code=403, detail="Invalid admin token")
-
-
 def _results_to_sources(results: list[DownloadResult]) -> list[DocsSource]:
     """Convert successful DownloadResults to DocsSource models.
 
@@ -100,24 +86,14 @@ def _results_to_sources(results: list[DownloadResult]) -> list[DocsSource]:
 
 
 @router.post("/sync", response_model=DocsSyncStartResponse)
-async def sync_docs(
-    x_admin_token: str = Header(..., alias="X-Admin-Token"),
-) -> DocsSyncStartResponse:
+async def sync_docs() -> DocsSyncStartResponse:
     """Trigger documentation sync from LangGraph and LangChain sources.
 
     Downloads all known llms.txt and llms-full.txt files concurrently.
-    Protected by admin token.
-
-    Args:
-        x_admin_token: Admin authentication token from X-Admin-Token header.
 
     Returns:
         DocsSyncStartResponse with started=True and job_id.
-
-    Raises:
-        HTTPException: 403 if the admin token is invalid.
     """
-    _verify_admin_token(x_admin_token)
 
     job_id = str(uuid.uuid4())
     job = _SyncJob(job_id)
@@ -136,7 +112,10 @@ async def sync_docs(
         _last_synced_at = job.completed_at
 
         succeeded = sum(1 for r in results if r.success)
-        logger.info("Sync job %s completed: %d/%d succeeded", job_id, succeeded, len(results))
+        logger.info(
+            "Sync job completed",
+            extra={"job_id": job_id, "succeeded": succeeded, "total": len(results)},
+        )
 
         # Index downloaded documents to Qdrant
         if succeeded > 0:
@@ -149,13 +128,19 @@ async def sync_docs(
                 embeddings=embeddings,
                 collection_name=settings.qdrant_collection,
             )
-            logger.info("Sync job %s indexed %d points to Qdrant", job_id, indexed)
+            logger.info(
+                "Sync job indexed points to Qdrant",
+                extra={"job_id": job_id, "indexed": indexed},
+            )
 
     except Exception as exc:
         job.state = "failed"
         job.error = str(exc)
         job.completed_at = datetime.now(UTC).isoformat()
-        logger.exception("Sync job %s failed", job_id)
+        logger.exception(
+            "Sync job failed",
+            extra={"job_id": job_id, "error": str(exc)},
+        )
 
     return DocsSyncStartResponse(started=True, job_id=job_id)
 

@@ -1,6 +1,6 @@
 services:
   qdrant:
-    image: qdrant/qdrant:v1.7.4
+    image: qdrant/qdrant:v1.12.6
     ports:
       - "6333:6333"
       - "6334:6334"
@@ -20,8 +20,9 @@ services:
       - QDRANT_COLLECTION=${QDRANT_COLLECTION:-langgraph_docs}
       - AGENT_MODE=${AGENT_MODE:-offline}
       - EMBEDDING_PROVIDER=${EMBEDDING_PROVIDER:-gemini}
-      - ADMIN_TOKEN=${ADMIN_TOKEN}
       - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3000}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - DATA_DIR=/app/data
     volumes:
       - ./data:/app/data
     depends_on:

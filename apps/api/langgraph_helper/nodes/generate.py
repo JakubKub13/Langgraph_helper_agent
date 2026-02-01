@@ -155,6 +155,41 @@ def _merge_citations(
     return merged
 
 
+def _build_retrieval_error_message(errors: list[str]) -> str:
+    """Build a user-friendly error message from retrieval errors.
+
+    Categorises errors by examining the error string to produce
+    more helpful guidance than a generic message.
+
+    Args:
+        errors: List of error strings from state.
+
+    Returns:
+        A user-friendly error message.
+    """
+    for err in errors:
+        err_lower = err.lower()
+        if "connection" in err_lower or "connect" in err_lower or "refused" in err_lower:
+            return (
+                "The knowledge base is currently unavailable. "
+                "Please try again in a moment."
+            )
+        if "collection" in err_lower and "not found" in err_lower:
+            return (
+                "The knowledge base has not been set up yet. "
+                "Please sync the documentation first using the Sync Docs button."
+            )
+        if "embed" in err_lower or "embedding" in err_lower:
+            return (
+                "The embedding service is temporarily unavailable. "
+                "Please try again in a moment."
+            )
+    return (
+        "I encountered an error retrieving information. "
+        "Please try again in a moment."
+    )
+
+
 async def generate_answer_node(state: AgentState) -> dict:
     """Generate an answer using the Gemini LLM with retrieved context.
 
@@ -171,11 +206,27 @@ async def generate_answer_node(state: AgentState) -> dict:
     Returns:
         Dict with "answer" and "citations" keys.
         - If errors exist in state, returns error message without LLM call.
+        - If context is empty in offline mode, suggests trying online mode.
+        - If LLM returns an error, returns answer without context citations.
         - Otherwise, returns LLM-generated answer with enriched citations.
     """
     if state.get("errors"):
         return {
-            "answer": "I encountered an error retrieving information.",
+            "answer": _build_retrieval_error_message(state["errors"]),
+            "citations": [],
+        }
+
+    context = state.get("context", [])
+    mode = state.get("mode", "offline")
+
+    # Detect empty retrieval in offline mode and suggest online mode
+    if not context and mode == "offline":
+        return {
+            "answer": (
+                "I couldn't find any relevant information in the knowledge base "
+                "for your question. Try switching to **Online** mode to search "
+                "the web for up-to-date documentation."
+            ),
             "citations": [],
         }
 
@@ -185,18 +236,23 @@ async def generate_answer_node(state: AgentState) -> dict:
         "Generating answer",
         extra={
             "question_length": len(state.get("question", "")),
-            "context_count": len(state.get("context", [])),
+            "context_count": len(context),
             "message_count": len(messages),
         },
     )
-
-    context = state.get("context", [])
 
     result = await generate_response(
         question=state["question"],
         context=context,
         messages=messages,
     )
+
+    # If generate_response returned an error, don't attach context citations
+    if result.get("is_error"):
+        return {
+            "answer": result["answer"],
+            "citations": [],
+        }
 
     enriched_llm_citations = _enrich_citations(
         result.get("citations", []),

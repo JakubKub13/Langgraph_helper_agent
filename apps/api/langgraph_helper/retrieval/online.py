@@ -139,7 +139,12 @@ async def fetch_and_extract(
     results = await asyncio.gather(*[_fetch_one(r) for r in search_results[:max_pages]])
     pages = [p for p in results if p is not None]
 
-    logger.debug("Fetched %d/%d pages", len(pages), min(len(search_results), max_pages))
+    logger.debug(
+        "Fetched %d/%d pages",
+        len(pages),
+        min(len(search_results), max_pages),
+        extra={"pages_fetched": len(pages), "pages_attempted": min(len(search_results), max_pages)},
+    )
     return pages
 
 
@@ -225,10 +230,12 @@ def dynamic_index(
         total_indexed += count
 
         logger.info(
-            "Dynamically indexed %d windows from %s (doc_id=%s)",
-            count,
-            page["url"],
-            doc_id,
+            "Dynamically indexed windows",
+            extra={
+                "window_count": count,
+                "doc_id": doc_id,
+                "source_url": page["url"],
+            },
         )
 
     return total_indexed

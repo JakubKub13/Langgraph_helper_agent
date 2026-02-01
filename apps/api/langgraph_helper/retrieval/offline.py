@@ -75,11 +75,14 @@ def retrieve_offline(
     ]
 
     logger.debug(
-        "Retrieved %d chunks from '%s' (top_k=%d, threshold=%.2f)",
+        "Retrieved %d chunks from Qdrant",
         len(chunks),
-        collection_name,
-        top_k,
-        score_threshold,
+        extra={
+            "collection": collection_name,
+            "result_count": len(chunks),
+            "top_k": top_k,
+            "score_threshold": score_threshold,
+        },
     )
 
     # 4. Deduplicate overlapping windows

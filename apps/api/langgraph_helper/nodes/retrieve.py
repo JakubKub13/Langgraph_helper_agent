@@ -3,6 +3,7 @@
 This module provides:
 - retrieve_offline_node: Retrieves context from Qdrant (Sentence Window RAG)
 - retrieve_online_node: Retrieves context via web search + Qdrant (async)
+- _classify_retrieval_error: Categorise exceptions for user-friendly messages
 
 CRITICAL: This module MUST NOT directly import httpx, requests, urllib,
 or aiohttp.  Web access is delegated to the ``retrieval.online`` module.
@@ -22,15 +23,49 @@ from apps.api.langgraph_helper.state import AgentState
 logger = logging.getLogger(__name__)
 
 
+def _classify_retrieval_error(exc: Exception) -> str:
+    """Classify a retrieval exception into a categorised error string.
+
+    The prefix (e.g. ``Qdrant connection error:``) allows
+    ``generate_answer_node`` to produce targeted user-facing messages.
+
+    Args:
+        exc: The exception that occurred during retrieval.
+
+    Returns:
+        A categorised error string.
+    """
+    exc_type = type(exc).__name__
+    exc_str = str(exc).lower()
+
+    # Qdrant connection / network errors
+    if "connect" in exc_str or "refused" in exc_str or "unreachable" in exc_str:
+        return f"Qdrant connection error: {exc}"
+    if "timeout" in exc_str or "timed out" in exc_str:
+        return f"Qdrant connection error: {exc}"
+
+    # Qdrant collection not found
+    if "not found" in exc_str and "collection" in exc_str:
+        return f"Collection not found error: {exc}"
+
+    # Embedding API errors (Google API / rate limit)
+    if exc_type in ("ResourceExhausted", "GoogleAPIError", "ServiceUnavailable"):
+        return f"Embedding API error: {exc}"
+    if "embed" in exc_str or "429" in exc_str or "quota" in exc_str:
+        return f"Embedding API error: {exc}"
+
+    return f"Retrieval failed: {exc}"
+
+
 def retrieve_offline_node(state: AgentState) -> dict:
     """Retrieve context from Qdrant vector database.
 
     Resolves dependencies (QdrantClient, Embeddings, Settings) internally
     and delegates to :func:`retrieve_offline` for the actual search.
 
-    On error, appends the error message to state errors and returns
-    empty context.  The generate_answer_node will detect errors and
-    return an appropriate message.
+    On error, appends a categorised error message to state errors and
+    returns empty context.  The generate_answer_node will detect errors
+    and return an appropriate user-facing message.
 
     Args:
         state: Current graph state containing question and mode.
@@ -53,9 +88,17 @@ def retrieve_offline_node(state: AgentState) -> dict:
 
         return {"context": chunks}
     except Exception as e:
-        logger.error("Offline retrieval failed: %s", e)
+        logger.error(
+            "Offline retrieval failed",
+            extra={
+                "mode": "offline",
+                "error_type": type(e).__name__,
+                "question_length": len(state.get("question", "")),
+            },
+            exc_info=True,
+        )
         errors = list(state.get("errors") or [])
-        errors.append(f"Retrieval failed: {e}")
+        errors.append(_classify_retrieval_error(e))
         return {"context": [], "errors": errors}
 
 
@@ -67,9 +110,9 @@ async def retrieve_online_node(state: AgentState) -> dict:
     orchestrates web search, page fetching, dynamic indexing, and Qdrant
     retrieval.
 
-    On error, appends the error message to state errors and returns
-    empty context.  The generate_answer_node will detect errors and
-    return an appropriate message.
+    On error, appends a categorised error message to state errors and
+    returns empty context.  The generate_answer_node will detect errors
+    and return an appropriate user-facing message.
 
     Args:
         state: Current graph state containing question and mode.
@@ -92,7 +135,15 @@ async def retrieve_online_node(state: AgentState) -> dict:
 
         return {"context": chunks}
     except Exception as e:
-        logger.error("Online retrieval failed: %s", e)
+        logger.error(
+            "Online retrieval failed",
+            extra={
+                "mode": "online",
+                "error_type": type(e).__name__,
+                "question_length": len(state.get("question", "")),
+            },
+            exc_info=True,
+        )
         errors = list(state.get("errors") or [])
-        errors.append(f"Retrieval failed: {e}")
+        errors.append(_classify_retrieval_error(e))
         return {"context": [], "errors": errors}

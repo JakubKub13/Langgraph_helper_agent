@@ -52,6 +52,28 @@ function extractDetail(body: unknown): string | undefined {
   return undefined;
 }
 
+/** Default timeout for API requests in milliseconds (30 seconds). */
+const DEFAULT_TIMEOUT_MS = 30_000;
+
+/**
+ * Map HTTP status codes to user-friendly error messages.
+ */
+function friendlyMessage(status: number, detail: string | undefined): string {
+  if (detail) return detail;
+  switch (status) {
+    case 503:
+      return "A required service is currently unavailable. Please try again.";
+    case 504:
+      return "The request timed out. Please try again.";
+    case 429:
+      return "Too many requests. Please wait a moment and try again.";
+    case 422:
+      return "Invalid request. Please check your input.";
+    default:
+      return `Request failed (${status}). Please try again.`;
+  }
+}
+
 /**
  * Core fetch wrapper. Not exported — consumers use the typed wrappers.
  *
@@ -65,14 +87,26 @@ async function fetchApi<T>(path: string, options?: RequestInit): Promise<T> {
 
   let response: Response;
 
+  // Apply a timeout via AbortController
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
+
   try {
-    response = await fetch(url, options);
+    response = await fetch(url, {
+      ...options,
+      signal: controller.signal,
+    });
   } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new ApiError(0, "Request timed out. Please try again.");
+    }
     const message =
       err instanceof Error
-        ? `Network error: ${err.message}`
-        : "Network error: Unable to reach the server.";
+        ? `Unable to reach the server. Please check your connection.`
+        : "Unable to reach the server. Please check your connection.";
     throw new ApiError(0, message);
+  } finally {
+    clearTimeout(timeoutId);
   }
 
   if (!response.ok) {
@@ -83,7 +117,7 @@ async function fetchApi<T>(path: string, options?: RequestInit): Promise<T> {
       // Response body is not JSON — use generic message
     }
     const detail = extractDetail(body);
-    const message = detail ?? `Request failed with status ${response.status}`;
+    const message = friendlyMessage(response.status, detail);
     throw new ApiError(response.status, message, body);
   }
 
@@ -126,18 +160,14 @@ export async function getDocsStatus(): Promise<DocsStatusResponse> {
 }
 
 /**
- * Trigger a documentation sync (admin-only).
+ * Trigger a documentation sync.
  *
- * @param adminToken - Admin authentication token.
  * @returns Sync start confirmation with job ID.
- * @throws {ApiError} On failure (including 403 for invalid token).
+ * @throws {ApiError} On failure.
  */
-export async function syncDocs(
-  adminToken: string
-): Promise<DocsSyncStartResponse> {
+export async function syncDocs(): Promise<DocsSyncStartResponse> {
   return fetchApi<DocsSyncStartResponse>("/docs/sync", {
     method: "POST",
-    headers: { "X-Admin-Token": adminToken },
   });
 }
 

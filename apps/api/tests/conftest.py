@@ -19,7 +19,6 @@ def clean_env() -> Generator[None, None, None]:
     # Clear relevant env vars before test
     env_vars_to_clear = [
         "GEMINI_API_KEY",
-        "ADMIN_TOKEN",
         "AGENT_MODE",
         "EMBEDDING_PROVIDER",
         "QDRANT_URL",
@@ -28,6 +27,7 @@ def clean_env() -> Generator[None, None, None]:
         "TAVILY_API_KEY",
         "EMBEDDING_MODEL",
         "DATA_DIR",
+        "LOG_LEVEL",
     ]
     for var in env_vars_to_clear:
         os.environ.pop(var, None)
@@ -65,7 +65,6 @@ def clean_env() -> Generator[None, None, None]:
 def env_with_required_vars() -> Generator[None, None, None]:
     """Set up environment with required variables."""
     os.environ["GEMINI_API_KEY"] = "test-gemini-key"
-    os.environ["ADMIN_TOKEN"] = "test-admin-token"
     yield
 
 

@@ -124,10 +124,12 @@ def index_windows(
         client.upsert(collection_name=collection_name, points=batch)
 
     logger.info(
-        "Indexed %d windows to '%s' (batch_size=%d)",
-        len(points),
-        collection_name,
-        batch_size,
+        "Indexed windows to Qdrant",
+        extra={
+            "window_count": len(points),
+            "collection": collection_name,
+            "batch_size": batch_size,
+        },
     )
     return len(points)
 

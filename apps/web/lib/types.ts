@@ -14,6 +14,12 @@ export interface Citation {
   line_range?: string;
 }
 
+export interface MessageBubble {
+  role: ChatRole;
+  content: string;
+  citations?: Citation[];
+}
+
 export interface ChatRequest {
   mode: ChatMode;
   messages: ChatMessage[];

@@ -169,4 +169,7 @@ class TestLifespan:
             async with lifespan(app):
                 pass
 
-        assert any("offline" in record.message.lower() for record in caplog.records)
+        assert any(
+            getattr(record, "mode", None) == "offline"
+            for record in caplog.records
+        )

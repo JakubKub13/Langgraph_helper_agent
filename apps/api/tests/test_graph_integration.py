@@ -24,13 +24,23 @@ _MOCK_LLM_ANSWER = (
 _MOCK_LLM_CITATIONS = [{"source_url": "https://example.com/docs"}]
 
 
+_MOCK_CONTEXT = [
+    {
+        "text": "LangGraph is a framework for building agents.",
+        "source_url": "https://example.com/docs",
+        "heading": "Getting Started",
+        "score": 0.9,
+    },
+]
+
+
 @pytest.fixture(autouse=True)
 def _mock_external_deps():
     """Mock retrieval and LLM so graph tests don't need Qdrant or Gemini."""
     with (
         patch(
             "apps.api.langgraph_helper.nodes.retrieve.retrieve_offline",
-            return_value=[],
+            return_value=_MOCK_CONTEXT,
         ),
         patch("apps.api.langgraph_helper.nodes.retrieve.get_settings") as mock_settings,
         patch("apps.api.langgraph_helper.nodes.retrieve.get_embeddings"),
@@ -211,7 +221,7 @@ class TestGraphBehavior:
 
     @pytest.mark.asyncio
     async def test_graph_returns_context_from_retrieval(self) -> None:
-        """Context is populated by retrieve node (empty when mocked)."""
+        """Context is populated by retrieve node."""
         initial_state = {
             "mode": "offline",
             "question": "",
@@ -224,8 +234,8 @@ class TestGraphBehavior:
 
         result = await app.ainvoke(initial_state)
 
-        # Retrieval is mocked to return [] so context stays empty
-        assert result["context"] == []
+        # Retrieval is mocked to return _MOCK_CONTEXT
+        assert len(result["context"]) == 1
 
     @pytest.mark.asyncio
     async def test_graph_returns_citations_from_llm(self) -> None:

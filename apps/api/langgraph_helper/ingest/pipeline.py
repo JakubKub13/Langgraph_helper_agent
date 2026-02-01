@@ -119,11 +119,16 @@ def ingest_documents(
         total_indexed += count
 
         logger.info(
-            "Ingested %d windows from %s (doc_id=%s)",
-            count,
-            result.url,
-            doc_id,
+            "Ingested document windows",
+            extra={
+                "window_count": count,
+                "doc_id": doc_id,
+                "source_url": result.url,
+            },
         )
 
-    logger.info("Ingestion complete: %d total points indexed", total_indexed)
+    logger.info(
+        "Ingestion complete",
+        extra={"total_indexed": total_indexed, "collection": collection_name},
+    )
     return total_indexed

@@ -266,7 +266,7 @@ describe("getDocsStatus()", () => {
 // ── syncDocs() ──────────────────────────────────────────────────
 
 describe("syncDocs()", () => {
-  let syncDocs: (adminToken: string) => Promise<unknown>;
+  let syncDocs: () => Promise<unknown>;
 
   beforeEach(async () => {
     vi.resetModules();
@@ -274,18 +274,15 @@ describe("syncDocs()", () => {
     syncDocs = mod.syncDocs;
   });
 
-  it("sends correct POST request with admin token header", async () => {
+  it("sends correct POST request", async () => {
     mockFetch.mockResolvedValueOnce(
       mockResponse(200, { started: true, job_id: "abc-123" })
     );
-    await syncDocs("my-secret-token");
+    await syncDocs();
     expect(mockFetch).toHaveBeenCalledWith(
       "http://localhost:8000/docs/sync",
       expect.objectContaining({
         method: "POST",
-        headers: expect.objectContaining({
-          "X-Admin-Token": "my-secret-token",
-        }),
       })
     );
   });
@@ -293,35 +290,21 @@ describe("syncDocs()", () => {
   it("returns typed DocsSyncStartResponse on success", async () => {
     const body = { started: true, job_id: "abc-123" };
     mockFetch.mockResolvedValueOnce(mockResponse(200, body));
-    const result = await syncDocs("token");
+    const result = await syncDocs();
     expect(result).toEqual(body);
   });
 
-  it("throws ApiError on 403 forbidden", async () => {
+  it("throws ApiError on server error", async () => {
     const { ApiError } = await import("@/lib/api");
     mockFetch.mockResolvedValueOnce(
-      mockResponse(403, { detail: "Invalid admin token" })
+      mockResponse(500, { detail: "Internal error" })
     );
     try {
-      await syncDocs("wrong-token");
+      await syncDocs();
       expect.fail("should have thrown");
     } catch (e) {
       expect(e).toBeInstanceOf(ApiError);
-      expect((e as InstanceType<typeof ApiError>).status).toBe(403);
-    }
-  });
-
-  it("throws ApiError on 422 missing header", async () => {
-    const { ApiError } = await import("@/lib/api");
-    mockFetch.mockResolvedValueOnce(
-      mockResponse(422, { detail: "Missing header" })
-    );
-    try {
-      await syncDocs("");
-      expect.fail("should have thrown");
-    } catch (e) {
-      expect(e).toBeInstanceOf(ApiError);
-      expect((e as InstanceType<typeof ApiError>).status).toBe(422);
+      expect((e as InstanceType<typeof ApiError>).status).toBe(500);
     }
   });
 
@@ -329,7 +312,7 @@ describe("syncDocs()", () => {
     mockFetch.mockResolvedValueOnce(
       mockResponse(200, { started: true, job_id: "abc" })
     );
-    await syncDocs("token");
+    await syncDocs();
     const callArgs = mockFetch.mock.calls[0][1] as RequestInit;
     expect(callArgs.body).toBeUndefined();
   });
@@ -423,7 +406,7 @@ describe("Error edge cases", () => {
     }
   });
 
-  it("preserves original error message for network failures", async () => {
+  it("shows user-friendly message for network failures", async () => {
     const { ApiError } = await import("@/lib/api");
     mockFetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
     try {
@@ -432,7 +415,7 @@ describe("Error edge cases", () => {
     } catch (e) {
       expect(e).toBeInstanceOf(ApiError);
       expect((e as InstanceType<typeof ApiError>).message).toContain(
-        "Failed to fetch"
+        "Unable to reach the server"
       );
     }
   });

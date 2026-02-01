@@ -9,6 +9,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from apps.api.langgraph_helper.settings import get_settings
+from apps.api.langgraph_helper.util.logging import setup_logging
+from apps.api.langgraph_helper.util.request_context import RequestIdMiddleware
+from apps.api.langgraph_helper.util.request_logging import RequestLoggingMiddleware
 from apps.api.routers.chat import router as chat_router
 from apps.api.routers.docs import router as docs_router
 
@@ -34,7 +37,6 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         "Starting LangGraph Helper Agent API",
         extra={"mode": settings.agent_mode, "version": app.version},
     )
-    logger.info("Mode: %s", settings.agent_mode)
 
     yield
 
@@ -50,6 +52,9 @@ def create_app() -> FastAPI:
     """
     settings = get_settings()
 
+    # Configure structured JSON logging before anything else
+    setup_logging(settings.log_level)
+
     app = FastAPI(
         title="LangGraph Helper Agent",
         description="A production-ready helper agent for LangGraph/LangChain questions with citations.",
@@ -57,14 +62,16 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
-    # Add CORS middleware
+    # Add middlewares (order matters: outermost first)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins_list,
         allow_credentials=True,
         allow_methods=["GET", "POST", "OPTIONS"],
-        allow_headers=["Content-Type", "X-Admin-Token"],
+        allow_headers=["Content-Type", "X-Request-Id"],
     )
+    app.add_middleware(RequestLoggingMiddleware)
+    app.add_middleware(RequestIdMiddleware)
 
     # Include routers
     app.include_router(chat_router)
